@@ -19,20 +19,12 @@ const (
 )
 
 func vp9Abs(a, b uint8) int {
-	if a > b {
-		return int(a) - int(b)
-	}
-	return int(b) - int(a)
+	d := int(a) - int(b)
+	return max(d, -d)
 }
 
 func vp9Clamp(t int) int8 {
-	if t < -128 {
-		return -128
-	}
-	if t > 127 {
-		return 127
-	}
-	return int8(t)
+	return int8(min(127, max(-128, t)))
 }
 
 // vp9FilterMask is filter_mask: true when the edge is filtered at all.
