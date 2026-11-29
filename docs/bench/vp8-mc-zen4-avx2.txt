@@ -1,0 +1,70 @@
+goos: linux
+goarch: amd64
+pkg: github.com/go-videodsp/kernels/mc
+cpu: AMD Ryzen 9 7950X 16-Core Processor            
+BenchmarkVP8MC/SixTap/4,0/4x4/asm         	   20000	        16.65 ns/op	 960.83 MB/s
+BenchmarkVP8MC/SixTap/4,0/4x4/ref         	   20000	        82.55 ns/op	 193.82 MB/s
+BenchmarkVP8MC/SixTap/4,0/8x4/asm         	   20000	        15.69 ns/op	2039.33 MB/s
+BenchmarkVP8MC/SixTap/4,0/8x4/ref         	   20000	       161.6 ns/op	 198.02 MB/s
+BenchmarkVP8MC/SixTap/4,0/8x8/asm         	   20000	        18.49 ns/op	3461.40 MB/s
+BenchmarkVP8MC/SixTap/4,0/8x8/ref         	   20000	       331.5 ns/op	 193.04 MB/s
+BenchmarkVP8MC/SixTap/4,0/16x16/asm       	   20000	        31.46 ns/op	8138.11 MB/s
+BenchmarkVP8MC/SixTap/4,0/16x16/ref       	   20000	      1323 ns/op	 193.43 MB/s
+BenchmarkVP8MC/SixTap/0,4/4x4/asm         	   20000	        16.26 ns/op	 983.83 MB/s
+BenchmarkVP8MC/SixTap/0,4/4x4/ref         	   20000	        98.69 ns/op	 162.12 MB/s
+BenchmarkVP8MC/SixTap/0,4/8x4/asm         	   20000	        16.17 ns/op	1979.37 MB/s
+BenchmarkVP8MC/SixTap/0,4/8x4/ref         	   20000	       187.5 ns/op	 170.67 MB/s
+BenchmarkVP8MC/SixTap/0,4/8x8/asm         	   20000	        18.59 ns/op	3442.65 MB/s
+BenchmarkVP8MC/SixTap/0,4/8x8/ref         	   20000	       353.0 ns/op	 181.29 MB/s
+BenchmarkVP8MC/SixTap/0,4/16x16/asm       	   20000	        34.02 ns/op	7524.49 MB/s
+BenchmarkVP8MC/SixTap/0,4/16x16/ref       	   20000	      1347 ns/op	 189.99 MB/s
+BenchmarkVP8MC/SixTap/4,4/4x4/asm         	   20000	        23.98 ns/op	 667.17 MB/s
+BenchmarkVP8MC/SixTap/4,4/4x4/ref         	   20000	       228.8 ns/op	  69.91 MB/s
+BenchmarkVP8MC/SixTap/4,4/8x4/asm         	   20000	        23.58 ns/op	1357.36 MB/s
+BenchmarkVP8MC/SixTap/4,4/8x4/ref         	   20000	       452.3 ns/op	  70.75 MB/s
+BenchmarkVP8MC/SixTap/4,4/8x8/asm         	   20000	        29.31 ns/op	2183.48 MB/s
+BenchmarkVP8MC/SixTap/4,4/8x8/ref         	   20000	       731.8 ns/op	  87.45 MB/s
+BenchmarkVP8MC/SixTap/4,4/16x16/asm       	   20000	        57.15 ns/op	4479.16 MB/s
+BenchmarkVP8MC/SixTap/4,4/16x16/ref       	   20000	      2542 ns/op	 100.71 MB/s
+BenchmarkVP8MC/SixTap/2,6/4x4/asm         	   20000	        24.56 ns/op	 651.53 MB/s
+BenchmarkVP8MC/SixTap/2,6/4x4/ref         	   20000	       232.6 ns/op	  68.79 MB/s
+BenchmarkVP8MC/SixTap/2,6/8x4/asm         	   20000	        23.30 ns/op	1373.32 MB/s
+BenchmarkVP8MC/SixTap/2,6/8x4/ref         	   20000	       449.8 ns/op	  71.15 MB/s
+BenchmarkVP8MC/SixTap/2,6/8x8/asm         	   20000	        29.30 ns/op	2183.97 MB/s
+BenchmarkVP8MC/SixTap/2,6/8x8/ref         	   20000	       749.1 ns/op	  85.43 MB/s
+BenchmarkVP8MC/SixTap/2,6/16x16/asm       	   20000	        57.13 ns/op	4481.36 MB/s
+BenchmarkVP8MC/SixTap/2,6/16x16/ref       	   20000	      2540 ns/op	 100.79 MB/s
+BenchmarkVP8MC/Bilinear/4,0/4x4/asm       	   20000	        14.40 ns/op	1111.38 MB/s
+BenchmarkVP8MC/Bilinear/4,0/4x4/ref       	   20000	        32.42 ns/op	 493.47 MB/s
+BenchmarkVP8MC/Bilinear/4,0/8x4/asm       	   20000	        14.40 ns/op	2222.84 MB/s
+BenchmarkVP8MC/Bilinear/4,0/8x4/ref       	   20000	        55.98 ns/op	 571.60 MB/s
+BenchmarkVP8MC/Bilinear/4,0/8x8/asm       	   20000	        15.67 ns/op	4084.02 MB/s
+BenchmarkVP8MC/Bilinear/4,0/8x8/ref       	   20000	       109.3 ns/op	 585.44 MB/s
+BenchmarkVP8MC/Bilinear/4,0/16x16/asm     	   20000	        20.41 ns/op	12543.64 MB/s
+BenchmarkVP8MC/Bilinear/4,0/16x16/ref     	   20000	       428.9 ns/op	 596.82 MB/s
+BenchmarkVP8MC/Bilinear/0,4/4x4/asm       	   20000	        14.58 ns/op	1097.52 MB/s
+BenchmarkVP8MC/Bilinear/0,4/4x4/ref       	   20000	        38.80 ns/op	 412.41 MB/s
+BenchmarkVP8MC/Bilinear/0,4/8x4/asm       	   20000	        15.09 ns/op	2120.92 MB/s
+BenchmarkVP8MC/Bilinear/0,4/8x4/ref       	   20000	        70.70 ns/op	 452.65 MB/s
+BenchmarkVP8MC/Bilinear/0,4/8x8/asm       	   20000	        16.58 ns/op	3860.51 MB/s
+BenchmarkVP8MC/Bilinear/0,4/8x8/ref       	   20000	       133.6 ns/op	 479.07 MB/s
+BenchmarkVP8MC/Bilinear/0,4/16x16/asm     	   20000	        20.95 ns/op	12216.80 MB/s
+BenchmarkVP8MC/Bilinear/0,4/16x16/ref     	   20000	       518.1 ns/op	 494.09 MB/s
+BenchmarkVP8MC/Bilinear/4,4/4x4/asm       	   20000	        16.78 ns/op	 953.60 MB/s
+BenchmarkVP8MC/Bilinear/4,4/4x4/ref       	   20000	        47.95 ns/op	 333.66 MB/s
+BenchmarkVP8MC/Bilinear/4,4/8x4/asm       	   20000	        17.23 ns/op	1857.09 MB/s
+BenchmarkVP8MC/Bilinear/4,4/8x4/ref       	   20000	        86.15 ns/op	 371.44 MB/s
+BenchmarkVP8MC/Bilinear/4,4/8x8/asm       	   20000	        19.50 ns/op	3282.39 MB/s
+BenchmarkVP8MC/Bilinear/4,4/8x8/ref       	   20000	       160.0 ns/op	 399.99 MB/s
+BenchmarkVP8MC/Bilinear/4,4/16x16/asm     	   20000	        29.41 ns/op	8703.29 MB/s
+BenchmarkVP8MC/Bilinear/4,4/16x16/ref     	   20000	       595.4 ns/op	 429.93 MB/s
+BenchmarkVP8MC/Bilinear/2,6/4x4/asm       	   20000	        16.99 ns/op	 941.71 MB/s
+BenchmarkVP8MC/Bilinear/2,6/4x4/ref       	   20000	        47.92 ns/op	 333.90 MB/s
+BenchmarkVP8MC/Bilinear/2,6/8x4/asm       	   20000	        17.20 ns/op	1860.17 MB/s
+BenchmarkVP8MC/Bilinear/2,6/8x4/ref       	   20000	        86.12 ns/op	 371.59 MB/s
+BenchmarkVP8MC/Bilinear/2,6/8x8/asm       	   20000	        19.62 ns/op	3261.60 MB/s
+BenchmarkVP8MC/Bilinear/2,6/8x8/ref       	   20000	       157.3 ns/op	 406.84 MB/s
+BenchmarkVP8MC/Bilinear/2,6/16x16/asm     	   20000	        28.80 ns/op	8887.50 MB/s
+BenchmarkVP8MC/Bilinear/2,6/16x16/ref     	   20000	       586.6 ns/op	 436.44 MB/s
+PASS
+ok  	github.com/go-videodsp/kernels/mc	0.329s
