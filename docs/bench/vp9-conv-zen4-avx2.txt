@@ -1,0 +1,45 @@
+goos: linux
+goarch: amd64
+pkg: github.com/go-videodsp/kernels/mc
+cpu: AMD Ryzen 9 7950X 16-Core Processor            
+BenchmarkVP9Conv/H/avg=false/4x4/asm         	   20000	        33.46 ns/op	 478.19 MB/s
+BenchmarkVP9Conv/H/avg=false/4x4/ref         	   20000	        83.96 ns/op	 190.57 MB/s
+BenchmarkVP9Conv/H/avg=false/8x8/asm         	   20000	        42.03 ns/op	1522.71 MB/s
+BenchmarkVP9Conv/H/avg=false/8x8/ref         	   20000	       344.5 ns/op	 185.78 MB/s
+BenchmarkVP9Conv/H/avg=false/16x16/asm       	   20000	        54.10 ns/op	4731.72 MB/s
+BenchmarkVP9Conv/H/avg=false/16x16/ref       	   20000	      1326 ns/op	 193.10 MB/s
+BenchmarkVP9Conv/H/avg=false/32x32/asm       	   20000	        80.89 ns/op	12659.94 MB/s
+BenchmarkVP9Conv/H/avg=false/32x32/ref       	   20000	      5386 ns/op	 190.13 MB/s
+BenchmarkVP9Conv/H/avg=false/64x64/asm       	   20000	       241.9 ns/op	16932.46 MB/s
+BenchmarkVP9Conv/H/avg=false/64x64/ref       	   20000	     21194 ns/op	 193.26 MB/s
+BenchmarkVP9Conv/V/avg=false/4x4/asm         	   20000	        31.91 ns/op	 501.46 MB/s
+BenchmarkVP9Conv/V/avg=false/4x4/ref         	   20000	        84.29 ns/op	 189.82 MB/s
+BenchmarkVP9Conv/V/avg=false/8x8/asm         	   20000	        36.89 ns/op	1734.95 MB/s
+BenchmarkVP9Conv/V/avg=false/8x8/ref         	   20000	       333.1 ns/op	 192.16 MB/s
+BenchmarkVP9Conv/V/avg=false/16x16/asm       	   20000	        56.38 ns/op	4540.28 MB/s
+BenchmarkVP9Conv/V/avg=false/16x16/ref       	   20000	      1335 ns/op	 191.75 MB/s
+BenchmarkVP9Conv/V/avg=false/32x32/asm       	   20000	        85.00 ns/op	12046.53 MB/s
+BenchmarkVP9Conv/V/avg=false/32x32/ref       	   20000	      5476 ns/op	 187.01 MB/s
+BenchmarkVP9Conv/V/avg=false/64x64/asm       	   20000	       247.2 ns/op	16571.45 MB/s
+BenchmarkVP9Conv/V/avg=false/64x64/ref       	   20000	     21449 ns/op	 190.96 MB/s
+BenchmarkVP9Conv/HV/avg=false/4x4/asm        	   20000	       338.9 ns/op	  47.21 MB/s
+BenchmarkVP9Conv/HV/avg=false/4x4/ref        	   20000	       323.8 ns/op	  49.41 MB/s
+BenchmarkVP9Conv/HV/avg=false/8x8/asm        	   20000	       321.4 ns/op	 199.13 MB/s
+BenchmarkVP9Conv/HV/avg=false/8x8/ref        	   20000	       961.5 ns/op	  66.56 MB/s
+BenchmarkVP9Conv/HV/avg=false/16x16/asm      	   20000	       332.8 ns/op	 769.22 MB/s
+BenchmarkVP9Conv/HV/avg=false/16x16/ref      	   20000	      3303 ns/op	  77.52 MB/s
+BenchmarkVP9Conv/HV/avg=false/32x32/asm      	   20000	       405.8 ns/op	2523.29 MB/s
+BenchmarkVP9Conv/HV/avg=false/32x32/ref      	   20000	     12147 ns/op	  84.30 MB/s
+BenchmarkVP9Conv/HV/avg=false/64x64/asm      	   20000	       746.0 ns/op	5490.94 MB/s
+BenchmarkVP9Conv/HV/avg=false/64x64/ref      	   20000	     45703 ns/op	  89.62 MB/s
+BenchmarkVP9Conv/HV/avg=true/4x4/asm         	   20000	       275.6 ns/op	  58.05 MB/s
+BenchmarkVP9Conv/HV/avg=true/4x4/ref         	   20000	       336.7 ns/op	  47.52 MB/s
+BenchmarkVP9Conv/HV/avg=true/8x8/asm         	   20000	       323.3 ns/op	 197.94 MB/s
+BenchmarkVP9Conv/HV/avg=true/8x8/ref         	   20000	      1024 ns/op	  62.51 MB/s
+BenchmarkVP9Conv/HV/avg=true/16x16/asm       	   20000	       335.1 ns/op	 763.84 MB/s
+BenchmarkVP9Conv/HV/avg=true/16x16/ref       	   20000	      3393 ns/op	  75.45 MB/s
+BenchmarkVP9Conv/HV/avg=true/32x32/asm       	   20000	       409.8 ns/op	2499.01 MB/s
+BenchmarkVP9Conv/HV/avg=true/32x32/ref       	   20000	     12566 ns/op	  81.49 MB/s
+BenchmarkVP9Conv/HV/avg=true/64x64/asm       	   20000	       762.4 ns/op	5372.46 MB/s
+BenchmarkVP9Conv/HV/avg=true/64x64/ref       	   20000	     46703 ns/op	  87.70 MB/s
+PASS
