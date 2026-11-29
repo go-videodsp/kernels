@@ -1,0 +1,42 @@
+ 12:12:08 up 77 days, 22:07,  5 users,  load average: 3,30, 2,38, 2,06
+goos: linux
+goarch: amd64
+pkg: github.com/go-videodsp/kernels/lf
+cpu: AMD Ryzen 9 7950X 16-Core Processor            
+BenchmarkVP9/H4/api         	  500000	        17.48 ns/op	 915.53 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H4/api         	  500000	        16.81 ns/op	 951.73 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H4/api         	  500000	        16.79 ns/op	 952.90 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H4/ref         	  500000	       212.4 ns/op	  75.33 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H4/ref         	  500000	       165.4 ns/op	  96.73 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H4/ref         	  500000	       164.9 ns/op	  97.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V4/api         	  500000	        26.93 ns/op	 594.06 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V4/api         	  500000	        27.09 ns/op	 590.67 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V4/api         	  500000	        29.38 ns/op	 544.55 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V4/ref         	  500000	       165.9 ns/op	  96.47 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V4/ref         	  500000	       165.7 ns/op	  96.57 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V4/ref         	  500000	       165.6 ns/op	  96.60 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H8/api         	  500000	        22.87 ns/op	 699.58 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H8/api         	  500000	        22.82 ns/op	 701.03 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H8/api         	  500000	        22.81 ns/op	 701.40 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H8/ref         	  500000	       189.0 ns/op	  84.63 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H8/ref         	  500000	       188.1 ns/op	  85.05 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H8/ref         	  500000	       188.2 ns/op	  85.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V8/api         	  500000	        32.94 ns/op	 485.74 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V8/api         	  500000	        33.06 ns/op	 483.93 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V8/api         	  500000	        32.99 ns/op	 484.93 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V8/ref         	  500000	       187.9 ns/op	  85.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V8/ref         	  500000	       187.2 ns/op	  85.46 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V8/ref         	  500000	       189.0 ns/op	  84.65 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H16/api        	  500000	        31.84 ns/op	 502.49 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H16/api        	  500000	        32.12 ns/op	 498.07 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H16/api        	  500000	        32.11 ns/op	 498.25 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H16/ref        	  500000	       261.3 ns/op	  61.23 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H16/ref        	  500000	       261.2 ns/op	  61.25 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/H16/ref        	  500000	       261.2 ns/op	  61.26 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V16/api        	  500000	        46.74 ns/op	 342.30 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V16/api        	  500000	        46.61 ns/op	 343.30 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V16/api        	  500000	        46.61 ns/op	 343.24 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V16/ref        	  500000	       263.4 ns/op	  60.74 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V16/ref        	  500000	       261.0 ns/op	  61.30 MB/s	       0 B/op	       0 allocs/op
+BenchmarkVP9/V16/ref        	  500000	       263.0 ns/op	  60.83 MB/s	       0 B/op	       0 allocs/op
+PASS
