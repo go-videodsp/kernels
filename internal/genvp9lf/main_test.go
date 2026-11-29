@@ -19,6 +19,17 @@ func TestGeneratedFilesUpToDate(t *testing.T) {
 	}
 }
 
+// The row operands on both sides of the edge: p7 is the base of the rows above
+// (R8), p0 is seven strides below it, q0 is the pointer itself.
+func TestRowOperands(t *testing.T) {
+	g := &gen{}
+	for k, want := range map[int]string{-8: "(R8)", -1: "(R8)(R11*1)", 0: "(DI)", 1: "(DI)(DX*1)", 7: "(DI)(R11*1)"} {
+		if got := g.row(k); got != want {
+			t.Errorf("row(%d) = %q, want %q", k, got, want)
+		}
+	}
+}
+
 func TestWriteAndExit(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "lf"), 0o755); err != nil {

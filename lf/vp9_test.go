@@ -351,7 +351,26 @@ func TestVP9ReferenceKnownAnswers(t *testing.T) {
 	}
 }
 
-// TestVP9Panics: the bounds proof refuses a footprint that does not fit, a
+// A flat line is still filtered by filter4 alone at level 4 (the 7-tap filter
+// belongs to level 8), checked by hand against the C equations.
+func TestVP9ReferenceLevelsDiffer(t *testing.T) {
+	in := []byte{100, 100, 100, 100, 102, 102, 102, 102}
+	for _, c := range []struct {
+		level vp9Level
+		want  []byte
+	}{
+		{vp9L4, []byte{100, 100, 101, 101, 101, 101, 102, 102}},
+		{vp9L8, []byte{100, 100, 101, 101, 101, 102, 102, 102}},
+	} {
+		pix := append([]byte(nil), in...)
+		vp9RefLine(pix, 4, 1, c.level, 100, 20, 4)
+		if !bytes.Equal(pix, c.want) {
+			t.Errorf("level %d: got %v want %v", c.level, pix, c.want)
+		}
+	}
+}
+
+// TestVP9Panics:the bounds proof refuses a footprint that does not fit, a
 // stride that lets the lines overlap, and a window whose arithmetic would wrap.
 func TestVP9Panics(t *testing.T) {
 	big := make([]byte, 64*64)
