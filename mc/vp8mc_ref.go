@@ -10,6 +10,9 @@ package mc
 
 // vp8SixTapRef predicts a w x h block whose origin is src[o].
 func vp8SixTapRef(dst []byte, ds int, src []byte, o, ss, xo, yo, w, h int) {
+	if xo|yo == 0 {
+		panic("mc: VP8 reference called with both positions 0 (the callers copy)")
+	}
 	// rows is the first pass: the rows -2 .. h+2 when a vertical pass follows.
 	r0, rn := 0, h
 	if yo != 0 {
@@ -52,6 +55,9 @@ func vp8SixTapRef(dst []byte, ds int, src []byte, o, ss, xo, yo, w, h int) {
 
 // vp8BilinearRef predicts a w x h block whose origin is src[o].
 func vp8BilinearRef(dst []byte, ds int, src []byte, o, ss, xo, yo, w, h int) {
+	if xo|yo == 0 {
+		panic("mc: VP8 reference called with both positions 0 (the callers copy)")
+	}
 	rn := h
 	if yo != 0 {
 		rn = h + 1

@@ -322,6 +322,8 @@ func TestVP8MCPairs(t *testing.T) {
 		{127, 127, 0, 0, 0, 0},   // pair 0 + pair 1 reach 32385 + 32385
 		{-100, -40, 0, 0, 0, 0},  // pair 0 + pair 1 reach -25500 - 10200
 		{127, 0, 0, 2, 0, 0},     // pair 1 = (0, 2) with pair 0 reaches 32385 + 510
+		{0, 0, 127, 0, 127, 0},   // the last pair alone reaches 64770
+		{0, 0, -128, 0, -128, 0}, // and -65280
 	} {
 		if _, ok := vp8SixTapPairs(&bad); ok {
 			t.Errorf("%v accepted", bad)
