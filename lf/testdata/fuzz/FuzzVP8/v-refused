@@ -1,0 +1,10 @@
+go test fuzz v1
+[]byte("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
+[]byte("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
+uint16(70)
+uint16(3)
+uint16(16)
+uint8(255)
+uint8(255)
+uint8(255)
+uint8(3)

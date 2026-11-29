@@ -1,0 +1,32 @@
+NOT A MEASUREMENT. AVX2 under Rosetta 2 (docker --platform linux/amd64 on an
+Apple M4 Max, "VirtualApple"), one run of 20000 iterations, 1-minute load
+average 140. It shows only that the kernels run and beat the scalar reference
+in emulation. The Zen 4 table (same header as vp9-lf-zen4-avx2.txt) replaces
+this file when a Zen 4 host is free.
+Each iteration is one edge: 16 lines (UV: 8 lines of U and 8 of V), plus a plane
+refresh every 16th iteration shared by api and ref.
+
+goos: linux
+goarch: amd64
+pkg: github.com/go-videodsp/kernels/lf
+cpu: VirtualApple @ 2.50GHz
+BenchmarkVP8/InnerH/api-16         	   20000	       107.7 ns/op
+BenchmarkVP8/InnerH/ref-16         	   20000	       300.4 ns/op
+BenchmarkVP8/InnerV/api-16         	   20000	       127.8 ns/op
+BenchmarkVP8/InnerV/ref-16         	   20000	       558.9 ns/op
+BenchmarkVP8/MBH/api-16            	   20000	       117.5 ns/op
+BenchmarkVP8/MBH/ref-16            	   20000	       384.4 ns/op
+BenchmarkVP8/MBV/api-16            	   20000	       136.4 ns/op
+BenchmarkVP8/MBV/ref-16            	   20000	       399.7 ns/op
+BenchmarkVP8/SimpleH/api-16        	   20000	       113.4 ns/op
+BenchmarkVP8/SimpleH/ref-16        	   20000	       207.7 ns/op
+BenchmarkVP8/SimpleV/api-16        	   20000	       112.5 ns/op
+BenchmarkVP8/SimpleV/ref-16        	   20000	       209.7 ns/op
+BenchmarkVP8/InnerUVH/api-16       	   20000	       148.3 ns/op
+BenchmarkVP8/InnerUVH/ref-16       	   20000	       316.0 ns/op
+BenchmarkVP8/InnerUVV/api-16       	   20000	       132.2 ns/op
+BenchmarkVP8/InnerUVV/ref-16       	   20000	       311.8 ns/op
+BenchmarkVP8/MBUVH/api-16          	   20000	       122.3 ns/op
+BenchmarkVP8/MBUVH/ref-16          	   20000	       481.4 ns/op
+BenchmarkVP8/MBUVV/api-16          	   20000	       238.0 ns/op
+BenchmarkVP8/MBUVV/ref-16          	   20000	       412.7 ns/op
