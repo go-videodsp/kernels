@@ -12,6 +12,9 @@ func init() { vp9ConvAVX2 = cpu.HasAVX2 }
 // takes the widths 4, 8, 16 and the multiples of 32, and the taps vp9ConvPairs
 // can prove; the reference takes the rest.
 func vp9ConvPass(dst []byte, ds int, src []byte, off, ss int, taps *[8]int16, w, h int, vertical, avg bool) {
+	if w == 0 || h == 0 {
+		return // nothing to write, and the slices may be empty
+	}
 	class := 0
 	switch {
 	case w == 4:

@@ -51,36 +51,24 @@ const (
 // pass over a w x h block.
 func VP9Convolve8H(dst []byte, dstStride int, src []byte, off, srcStride int, taps *[8]int16, w, h int) {
 	vp9ConvCheck(len(dst), dstStride, len(src), off, srcStride, w, h, w+7, h)
-	if w == 0 || h == 0 {
-		return
-	}
 	vp9ConvPass(dst, dstStride, src, off, srcStride, taps, w, h, false, false)
 }
 
 // VP9Convolve8V is vpx_convolve8_vert for a step of 16.
 func VP9Convolve8V(dst []byte, dstStride int, src []byte, off, srcStride int, taps *[8]int16, w, h int) {
 	vp9ConvCheck(len(dst), dstStride, len(src), off, srcStride, w, h, w, h+7)
-	if w == 0 || h == 0 {
-		return
-	}
 	vp9ConvPass(dst, dstStride, src, off, srcStride, taps, w, h, true, false)
 }
 
 // VP9Convolve8AvgH is vpx_convolve8_avg_horiz for a step of 16.
 func VP9Convolve8AvgH(dst []byte, dstStride int, src []byte, off, srcStride int, taps *[8]int16, w, h int) {
 	vp9ConvCheck(len(dst), dstStride, len(src), off, srcStride, w, h, w+7, h)
-	if w == 0 || h == 0 {
-		return
-	}
 	vp9ConvPass(dst, dstStride, src, off, srcStride, taps, w, h, false, true)
 }
 
 // VP9Convolve8AvgV is vpx_convolve8_avg_vert for a step of 16.
 func VP9Convolve8AvgV(dst []byte, dstStride int, src []byte, off, srcStride int, taps *[8]int16, w, h int) {
 	vp9ConvCheck(len(dst), dstStride, len(src), off, srcStride, w, h, w, h+7)
-	if w == 0 || h == 0 {
-		return
-	}
 	vp9ConvPass(dst, dstStride, src, off, srcStride, taps, w, h, true, true)
 }
 
@@ -88,9 +76,6 @@ func VP9Convolve8AvgV(dst []byte, dstStride int, src []byte, off, srcStride int,
 // tapsH over the h+7 rows of the window, then the vertical pass with tapsV.
 func VP9Convolve8(dst []byte, dstStride int, src []byte, off, srcStride int, tapsH, tapsV *[8]int16, w, h int) {
 	vp9ConvCheck(len(dst), dstStride, len(src), off, srcStride, w, h, w+7, h+7)
-	if w == 0 || h == 0 {
-		return
-	}
 	vp9Conv2D(dst, dstStride, src, off, srcStride, tapsH, tapsV, w, h, false)
 }
 
@@ -98,14 +83,14 @@ func VP9Convolve8(dst []byte, dstStride int, src []byte, off, srcStride int, tap
 // result is averaged with the destination.
 func VP9Convolve8Avg(dst []byte, dstStride int, src []byte, off, srcStride int, tapsH, tapsV *[8]int16, w, h int) {
 	vp9ConvCheck(len(dst), dstStride, len(src), off, srcStride, w, h, w+7, h+7)
-	if w == 0 || h == 0 {
-		return
-	}
 	vp9Conv2D(dst, dstStride, src, off, srcStride, tapsH, tapsV, w, h, true)
 }
 
 // vp9Conv2D runs the two passes through a stack block of 64-sample rows.
 func vp9Conv2D(dst []byte, ds int, src []byte, off, ss int, tapsH, tapsV *[8]int16, w, h int, avg bool) {
+	if w == 0 || h == 0 {
+		return // the first pass would read the rows of a window nobody checked
+	}
 	if w > vp9ConvMax || h > vp9ConvMax {
 		tmp := make([]byte, (h+7)*w)
 		vp9ConvRef(tmp, w, src, off, ss, tapsH, w, h+7, false, false)
