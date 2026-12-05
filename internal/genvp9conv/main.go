@@ -305,23 +305,21 @@ func generate() (string, string) {
 		}
 	}
 	// The dispatch table: [avg][vertical][class].
-	t.WriteString("type vp9ConvFunc func(dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int)\n\n")
-	t.WriteString("var vp9ConvFuncs = [2][2][4]vp9ConvFunc{\n")
+	// A switch of direct calls, not a table of function values: a call through
+	// a function value makes its pointer argument escape, which put the packed
+	// taps on the heap at every pass.
+	t.WriteString("// vp9ConvDispatch calls the kernel of index avg*8 + vertical*4 + class.\n")
+	t.WriteString("func vp9ConvDispatch(i int, dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int) {\n\tswitch i {\n")
+	idx := 0
 	for _, avg := range []bool{false, true} {
-		t.WriteString("\t{\n")
 		for _, vertical := range []bool{false, true} {
-			t.WriteString("\t\t{")
-			for i, c := range classes {
-				if i > 0 {
-					t.WriteString(", ")
-				}
-				t.WriteString(kernelName(vertical, avg, c.n))
+			for _, c := range classes {
+				fmt.Fprintf(&t, "\tcase %d:\n\t\t%s(dst, ds, src, ss, pairs, w, h)\n", idx, kernelName(vertical, avg, c.n))
+				idx++
 			}
-			t.WriteString("},\n")
 		}
-		t.WriteString("\t},\n")
 	}
-	t.WriteString("}\n")
+	t.WriteString("\t}\n}\n")
 	return s.String(), t.String()
 }
 

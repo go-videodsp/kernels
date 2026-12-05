@@ -11,6 +11,10 @@ func init() { vp9ConvAVX2 = cpu.HasAVX2 }
 // vp9ConvPass runs one pass (the bounds are proved by the caller). The assembly
 // takes the widths 4, 8, 16 and the multiples of 32, and the taps vp9ConvPairs
 // can prove; the reference takes the rest.
+//
+// The packed taps of the VP9 kernels come from a static table (vp9ConvTable),
+// found by the taps' value; any other taps are packed on the stack. Neither
+// path allocates.
 func vp9ConvPass(dst []byte, ds int, src []byte, off, ss int, taps *[8]int16, w, h int, vertical, avg bool) {
 	if w == 0 || h == 0 {
 		return // nothing to write, and the slices may be empty
@@ -28,17 +32,25 @@ func vp9ConvPass(dst []byte, ds int, src []byte, off, ss int, taps *[8]int16, w,
 		vp9ConvRef(dst, ds, src, off, ss, taps, w, h, vertical, avg)
 		return
 	}
-	pairs, ok := vp9ConvPairs(taps)
-	if !vp9ConvAVX2 || !ok {
+	if !vp9ConvAVX2 {
 		vp9ConvRef(dst, ds, src, off, ss, taps, w, h, vertical, avg)
 		return
 	}
-	v, a := 0, 0
+	i := class
 	if vertical {
-		v = 1
+		i += 4
 	}
 	if avg {
-		a = 1
+		i += 8
 	}
-	vp9ConvFuncs[a][v][class](&dst[0], ds, &src[off], ss, &pairs, w, h)
+	if e := vp9ConvLookup(taps); e != nil {
+		vp9ConvDispatch(i, &dst[0], ds, &src[off], ss, &e.pairs, w, h)
+		return
+	}
+	pairs, ok := vp9ConvPairs(taps)
+	if !ok {
+		vp9ConvRef(dst, ds, src, off, ss, taps, w, h, vertical, avg)
+		return
+	}
+	vp9ConvDispatch(i, &dst[0], ds, &src[off], ss, &pairs, w, h)
 }
