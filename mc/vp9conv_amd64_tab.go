@@ -52,15 +52,40 @@ func vp9ConvAvgV16(dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h 
 //go:noescape
 func vp9ConvAvgV32(dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int)
 
-type vp9ConvFunc func(dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int)
-
-var vp9ConvFuncs = [2][2][4]vp9ConvFunc{
-	{
-		{vp9ConvH4, vp9ConvH8, vp9ConvH16, vp9ConvH32},
-		{vp9ConvV4, vp9ConvV8, vp9ConvV16, vp9ConvV32},
-	},
-	{
-		{vp9ConvAvgH4, vp9ConvAvgH8, vp9ConvAvgH16, vp9ConvAvgH32},
-		{vp9ConvAvgV4, vp9ConvAvgV8, vp9ConvAvgV16, vp9ConvAvgV32},
-	},
+// vp9ConvDispatch calls the kernel of index avg*8 + vertical*4 + class.
+func vp9ConvDispatch(i int, dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int) {
+	switch i {
+	case 0:
+		vp9ConvH4(dst, ds, src, ss, pairs, w, h)
+	case 1:
+		vp9ConvH8(dst, ds, src, ss, pairs, w, h)
+	case 2:
+		vp9ConvH16(dst, ds, src, ss, pairs, w, h)
+	case 3:
+		vp9ConvH32(dst, ds, src, ss, pairs, w, h)
+	case 4:
+		vp9ConvV4(dst, ds, src, ss, pairs, w, h)
+	case 5:
+		vp9ConvV8(dst, ds, src, ss, pairs, w, h)
+	case 6:
+		vp9ConvV16(dst, ds, src, ss, pairs, w, h)
+	case 7:
+		vp9ConvV32(dst, ds, src, ss, pairs, w, h)
+	case 8:
+		vp9ConvAvgH4(dst, ds, src, ss, pairs, w, h)
+	case 9:
+		vp9ConvAvgH8(dst, ds, src, ss, pairs, w, h)
+	case 10:
+		vp9ConvAvgH16(dst, ds, src, ss, pairs, w, h)
+	case 11:
+		vp9ConvAvgH32(dst, ds, src, ss, pairs, w, h)
+	case 12:
+		vp9ConvAvgV4(dst, ds, src, ss, pairs, w, h)
+	case 13:
+		vp9ConvAvgV8(dst, ds, src, ss, pairs, w, h)
+	case 14:
+		vp9ConvAvgV16(dst, ds, src, ss, pairs, w, h)
+	case 15:
+		vp9ConvAvgV32(dst, ds, src, ss, pairs, w, h)
+	}
 }
