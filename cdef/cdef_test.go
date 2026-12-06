@@ -2,6 +2,7 @@ package cdef
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"testing"
 	"unsafe"
@@ -204,7 +205,7 @@ func TestPanics(t *testing.T) {
 		"stride":    func() { Filter(dst, 0, 7, tile, 8, 8, ok) },
 		"dst":       func() { Filter(dst[:63], 0, 8, tile, 8, 8, ok) },
 		"offset":    func() { Filter(dst, 1, 8, tile, 8, 8, ok) },
-		"bigstride": func() { Filter(dst, 0, 1<<62, tile, 8, 8, ok) },
+		"bigstride": func() { Filter(dst, 0, math.MaxInt, tile, 8, 8, ok) },
 	}
 	for name, f := range cases {
 		func() {
