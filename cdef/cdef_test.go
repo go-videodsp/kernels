@@ -206,6 +206,11 @@ func TestPanics(t *testing.T) {
 		"dst":       func() { Filter(dst[:63], 0, 8, tile, 8, 8, ok) },
 		"offset":    func() { Filter(dst, 1, 8, tile, 8, 8, ok) },
 		"bigstride": func() { Filter(dst, 0, math.MaxInt, tile, 8, 8, ok) },
+		"overlap": func() {
+			both := make([]uint16, 12*TileStride+64)
+			Filter(both[12*TileStride-8:], 0, 8, both[:12*TileStride], 8, 8, ok)
+		},
+		"samepointer": func() { Filter(tile, 0, 8, tile, 8, 8, ok) },
 	}
 	for name, f := range cases {
 		func() {
@@ -282,6 +287,41 @@ func FuzzFilter(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestAdjacentTileAndDestinationAreAccepted(t *testing.T) {
+	ok := &Params{PriStrength: 4, SecStrength: 2, Damping: 5, Dir: 3, BitDepth: 8}
+	both := make([]uint16, 12*TileStride+64)
+	Filter(both[12*TileStride:], 0, 8, both[:12*TileStride], 8, 8, ok)
+}
+
+// sampleCheck is the scan Filter does not do: every sample of the tile is
+// below 1<<bitDepth or NA.
+func sampleCheck(tile []uint16, h, bitDepth int) bool {
+	lim := uint16(1) << uint(bitDepth)
+	for _, v := range tile[:(h+2*Margin)*TileStride] {
+		if v >= lim && v != NA {
+			return false
+		}
+	}
+	return true
+}
+
+var sink bool
+
+// BenchmarkSampleCheck measures the check Filter leaves to its caller, next to
+// the kernel it would guard (BenchmarkFilter/kernel).
+func BenchmarkSampleCheck(b *testing.B) {
+	rng := rand.New(rand.NewSource(3))
+	for _, size := range []int{4, 8} {
+		b.Run(fmt.Sprintf("%dx%d", size, size), func(b *testing.B) {
+			tile := make([]uint16, (size+2*Margin)*TileStride)
+			randomTile(rng, tile, 8, 0)
+			for i := 0; i < b.N; i++ {
+				sink = sampleCheck(tile, size, 8)
+			}
+		})
+	}
 }
 
 func BenchmarkFilter(b *testing.B) {

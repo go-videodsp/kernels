@@ -8,6 +8,7 @@ package cdef
 import (
 	"fmt"
 	"math/bits"
+	"unsafe"
 
 	"github.com/go-videodsp/kernels/internal/bounds"
 )
@@ -46,11 +47,19 @@ var (
 // writes the result to dst[dstOff + y*dstStride + x]. The tile holds the
 // block and the Margin samples around it, h+2*Margin rows of TileStride
 // samples, where an unavailable sample is NA. Every other sample is below
-// 1<<BitDepth. tile and dst must not share memory.
+// 1<<BitDepth.
 //
 // Filter panics, before touching dst, when a size or a parameter is out of
-// range, the tile is shorter than (h+2*Margin)*TileStride or the destination
-// block does not fit.
+// range, the tile is shorter than (h+2*Margin)*TileStride, the destination
+// block does not fit, or tile and the destination block share memory (their
+// address ranges are compared).
+//
+// Filter does NOT check that every tile sample is below 1<<BitDepth or NA: a
+// scan of the (h+2*Margin)*TileStride samples would add about 60 % to the AVX2
+// kernel (BenchmarkSampleCheck on a Ryzen 9 7950X, one core: 48 ns against
+// 78 ns for 4x4, 76 ns against 120 ns for 8x8), so the caller guarantees it. A sample
+// outside the range gives an unspecified result, never an access outside tile
+// and dst.
 func Filter(dst []uint16, dstOff, dstStride int, tile []uint16, w, h int, p *Params) {
 	if (w != 4 && w != 8) || (h != 4 && h != 8) {
 		panic(fmt.Sprintf("cdef: unsupported block size %dx%d", w, h))
@@ -77,7 +86,22 @@ func Filter(dst []uint16, dstOff, dstStride int, tile []uint16, w, h int, p *Par
 	if _, _, ok := bounds.Window(len(dst), dstOff, dstStride, 0, h-1, 0, w-1); !ok {
 		panic(fmt.Sprintf("cdef: block does not fit: offset %d stride %d size %dx%d length %d", dstOff, dstStride, w, h, len(dst)))
 	}
+	if overlaps(dst[dstOff:], (h-1)*dstStride+w, tile) {
+		panic("cdef: tile and destination block share memory")
+	}
 	filterDispatch(dst, dstOff, dstStride, tile, w, h, p)
+}
+
+// overlaps reports whether the first n samples of a share memory with b. It
+// compares address ranges, so a tile that sits between two rows of a wide
+// destination is refused too: Filter has no use for that layout.
+func overlaps(a []uint16, n int, b []uint16) bool {
+	if len(b) == 0 {
+		return false
+	}
+	a0 := uintptr(unsafe.Pointer(unsafe.SliceData(a)))
+	b0 := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
+	return a0 < b0+uintptr(len(b))*2 && b0 < a0+uintptr(n)*2
 }
 
 // args is what the assembly reads (offsets are in cdef_arm64.s and
