@@ -219,6 +219,22 @@ func TestPanics(t *testing.T) {
 	}
 }
 
+// shiftFor is the damping adjustment of the clause: damping - floorLog2(t), not
+// below 0; a zero strength never reaches constrain's shift, and the kernels
+// are given the damping itself.
+func TestShiftFor(t *testing.T) {
+	for damping := 1; damping <= 15; damping++ {
+		if got := shiftFor(0, damping); got != damping {
+			t.Errorf("shiftFor(0, %d) = %d, want %d", damping, got, damping)
+		}
+		for thr := 1; thr <= 60; thr++ {
+			if got, want := shiftFor(thr, damping), max(0, damping-floorLog2(thr)); got != want {
+				t.Errorf("shiftFor(%d, %d) = %d, want %d", thr, damping, got, want)
+			}
+		}
+	}
+}
+
 func TestFilterNoAllocation(t *testing.T) {
 	tile := make([]uint16, 12*TileStride)
 	dst := make([]uint16, 64)
