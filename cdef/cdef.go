@@ -92,13 +92,11 @@ func Filter(dst []uint16, dstOff, dstStride int, tile []uint16, w, h int, p *Par
 	filterDispatch(dst, dstOff, dstStride, tile, w, h, p)
 }
 
-// overlaps reports whether the first n samples of a share memory with b. It
+// overlaps reports whether the first n samples of a share memory with b (not
+// empty: Filter has checked its length). It
 // compares address ranges, so a tile that sits between two rows of a wide
 // destination is refused too: Filter has no use for that layout.
 func overlaps(a []uint16, n int, b []uint16) bool {
-	if len(b) == 0 {
-		return false
-	}
 	a0 := uintptr(unsafe.Pointer(unsafe.SliceData(a)))
 	b0 := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
 	return a0 < b0+uintptr(len(b))*2 && b0 < a0+uintptr(n)*2
