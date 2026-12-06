@@ -8,7 +8,6 @@ package cdef
 func filterNEON(a *args)
 
 func filterDispatch(dst []uint16, dstOff, dstStride int, tile []uint16, w, h int, p *Params) {
-	var a args
-	fillArgs(&a, dst, dstOff, dstStride, tile, w, h, p)
+	a := makeArgs(dst, dstOff, dstStride, tile, w, h, p)
 	filterNEON(&a)
 }
