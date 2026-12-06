@@ -14,8 +14,7 @@ func filterDispatch(dst []uint16, dstOff, dstStride int, tile []uint16, w, h int
 		filterRef(dst, dstOff, dstStride, tile, w, h, p)
 		return
 	}
-	var a args
-	fillArgs(&a, dst, dstOff, dstStride, tile, w, h, p)
+	a := makeArgs(dst, dstOff, dstStride, tile, w, h, p)
 	for i := 0; i < 8; i++ {
 		a.vNA[i] = NA
 		a.vPri[i] = int16(a.priStr)

@@ -103,9 +103,10 @@ type args struct {
 	cnt             [2][2]int64 // shift counts of the primary and secondary
 }
 
-// fillArgs fills a, which the caller keeps on its stack (the kernel call does
-// not let it escape: a block costs no allocation).
-func fillArgs(a *args, dst []uint16, dstOff, dstStride int, tile []uint16, w, h int, p *Params) {
+// makeArgs returns the arguments by value: filling a caller's struct through a
+// pointer would make dst and tile escape to the heap (a stored pointer is
+// treated as leaking), and a block would cost an allocation in the caller.
+func makeArgs(dst []uint16, dstOff, dstStride int, tile []uint16, w, h int, p *Params) (a args) {
 	a.dst, a.dstStride, a.tile, a.h, a.w = &dst[dstOff], dstStride*2, &tile[Margin*TileStride+Margin], h, w
 	for k := 0; k < 2; k++ {
 		po := directions[p.Dir][k][0]*TileStride + directions[p.Dir][k][1]
@@ -120,6 +121,7 @@ func fillArgs(a *args, dst []uint16, dstOff, dstStride int, tile []uint16, w, h 
 	a.priStr, a.secStr = p.PriStrength, p.SecStrength
 	a.priShift, a.secShift = shiftFor(p.PriStrength, p.Damping), shiftFor(p.SecStrength, p.Damping)
 	a.wt = [4]int{priTaps[t][0], priTaps[t][1], secTaps[t][0], secTaps[t][1]}
+	return a
 }
 
 // shiftFor is the damping adjustment of the constrain function, which depends
@@ -134,9 +136,8 @@ func shiftFor(threshold, damping int) int {
 // filterRef is the portable form. The 12 taps are visited in a fixed order;
 // an unavailable sample contributes neither to the sum nor to the bounds.
 func filterRef(dst []uint16, dstOff, dstStride int, tile []uint16, w, h int, p *Params) {
-	var args args
+	args := makeArgs(dst, dstOff, dstStride, tile, w, h, p)
 	a := &args
-	fillArgs(a, dst, dstOff, dstStride, tile, w, h, p)
 	for y := 0; y < h; y++ {
 		out := dst[dstOff+y*dstStride : dstOff+y*dstStride+w]
 		for x := range out {
