@@ -1,0 +1,342 @@
+//go:build arm64 && !purego
+
+#include "textflag.h"
+
+// Self guided filter row kernels (AV1 7.17.3), NEON, 4 int32 lanes. Every
+// routine needs n >= 4 columns and handles the last partial chunk by
+// recomputing the final 4 columns (c = n - 4); see sgr_amd64.s. The structures
+// are the ones of sgr_amd64.s (offsets checked by TestArgsLayout).
+//
+// The float instructions SCVTF, FDIV and FCVTZS (vector, 4S) have no mnemonic
+// in the Go assembler, so they are WORDs: SCVTF 0x4E21D800|Rn<<5|Rd, FDIV
+// 0x6E20FC00|Rm<<16|Rn<<5|Rd, FCVTZS 0x4EA1B800|Rn<<5|Rd.
+
+// func vertNEON(a *vertArgs)
+TEXT ·vertNEON(SB), NOSPLIT, $0-8
+	MOVD a+0(FP), R0
+	MOVD 0(R0), R1
+	MOVD 8(R0), R2
+	MOVD 16(R0), R3
+	MOVD 24(R0), R4
+	MOVD 32(R0), R5
+	MOVD 40(R0), R6
+	MOVD $0, R7
+
+vloop:
+	SUB  R7, R5, R8
+	CMP  $4, R8
+	BGE  vfull
+	SUB  $4, R5, R7
+
+vfull:
+	VEOR V2.B16, V2.B16, V2.B16
+	VEOR V3.B16, V3.B16, V3.B16
+	ADD  R7<<1, R3, R9
+	MOVD R6, R10
+
+vrow:
+	VLD1  (R9), [V0.H4]
+	VUXTL V0.H4, V0.S4
+	VADD  V0.S4, V2.S4, V2.S4
+	VMUL  V0.S4, V0.S4, V1.S4
+	VADD  V1.S4, V3.S4, V3.S4
+	ADD   R4, R9
+	SUBS  $1, R10
+	BNE   vrow
+	ADD   R7<<2, R1, R11
+	VST1  [V2.S4], (R11)
+	ADD   R7<<2, R2, R11
+	VST1  [V3.S4], (R11)
+	ADD   $4, R7
+	CMP   R5, R7
+	BLT   vloop
+	RET
+
+// func abNEON(a *abArgs)
+//
+// V16 -bd2, V17 -bd (shift counts: a negative VUSHL count shifts right),
+// V18 rnd2, V19 rnd1, V20 n, V21 s, V22 oneOverN, V23 1<<19, V24 1<<11,
+// V25 255, V26 256, V27 zero, V28 one.
+TEXT ·abNEON(SB), NOSPLIT, $0-8
+	MOVD a+0(FP), R0
+	MOVD 0(R0), R1
+	MOVD 8(R0), R2
+	MOVD 16(R0), R3
+	MOVD 24(R0), R4
+	MOVD 32(R0), R5
+	MOVD 40(R0), R6
+	MOVD 48(R0), R8
+	NEG  R8, R8
+	VDUP R8, V17.S4
+	MOVD 56(R0), R8
+	NEG  R8, R8
+	VDUP R8, V16.S4
+	MOVD 64(R0), R8
+	VDUP R8, V19.S4
+	MOVD 72(R0), R8
+	VDUP R8, V18.S4
+	MOVD 80(R0), R8
+	VDUP R8, V20.S4
+	MOVD 88(R0), R8
+	VDUP R8, V21.S4
+	MOVD 96(R0), R8
+	VDUP R8, V22.S4
+	MOVD $524288, R8
+	VDUP R8, V23.S4
+	MOVD $2048, R8
+	VDUP R8, V24.S4
+	MOVD $255, R8
+	VDUP R8, V25.S4
+	MOVD $256, R8
+	VDUP R8, V26.S4
+	MOVD $1, R8
+	VDUP R8, V28.S4
+	VEOR V27.B16, V27.B16, V27.B16
+	MOVD $0, R7
+
+aloop:
+	SUB  R7, R5, R8
+	CMP  $4, R8
+	BGE  afull
+	SUB  $4, R5, R7
+
+afull:
+	VEOR V0.B16, V0.B16, V0.B16
+	VEOR V1.B16, V1.B16, V1.B16
+	ADD  R7<<2, R3, R9
+	ADD  R7<<2, R4, R10
+	MOVD R6, R11
+
+asum:
+	VLD1 (R9), [V4.S4]
+	VADD V4.S4, V0.S4, V0.S4
+	VLD1 (R10), [V5.S4]
+	VADD V5.S4, V1.S4, V1.S4
+	ADD  $4, R9
+	ADD  $4, R10
+	SUBS $1, R11
+	BNE  asum
+	VADD  V18.S4, V1.S4, V1.S4
+	VUSHL V16.S4, V1.S4, V1.S4
+	VADD  V19.S4, V0.S4, V2.S4
+	VUSHL V17.S4, V2.S4, V2.S4
+	VMUL  V20.S4, V1.S4, V1.S4
+	VMUL  V2.S4, V2.S4, V2.S4
+	VSUB  V2.S4, V1.S4, V1.S4
+	VSMAX V27.S4, V1.S4, V1.S4
+	VMUL  V21.S4, V1.S4, V1.S4
+	VADD  V23.S4, V1.S4, V1.S4
+	VUSHR $20, V1.S4, V1.S4
+	VUMIN V25.S4, V1.S4, V1.S4
+	VSHL  $8, V1.S4, V4.S4
+	VUSHR $1, V1.S4, V5.S4
+	VADD  V5.S4, V4.S4, V4.S4
+	VADD  V28.S4, V1.S4, V5.S4
+	WORD  $0x4E21D884 // SCVTF V4.4S, V4.4S
+	WORD  $0x4E21D8A5 // SCVTF V5.4S, V5.4S
+	WORD  $0x6E25FC84 // FDIV V4.4S, V4.4S, V5.4S
+	WORD  $0x4EA1B884 // FCVTZS V4.4S, V4.4S
+	VCMEQ V27.S4, V1.S4, V5.S4
+	VSUB  V5.S4, V4.S4, V4.S4
+	VCMEQ V25.S4, V1.S4, V5.S4
+	VSUB  V5.S4, V4.S4, V4.S4
+	ADD   R7<<2, R1, R12
+	VST1  [V4.S4], (R12)
+	VSUB  V4.S4, V26.S4, V5.S4
+	VMUL  V0.S4, V5.S4, V5.S4
+	VMUL  V22.S4, V5.S4, V5.S4
+	VADD  V24.S4, V5.S4, V5.S4
+	VUSHR $12, V5.S4, V5.S4
+	ADD   R7<<2, R2, R12
+	VST1  [V5.S4], (R12)
+	ADD   $4, R7
+	CMP   R5, R7
+	BLT   aloop
+	RET
+
+// func fNEON(a *fArgs)
+//
+// V16..V21 the six weights, V22 minus the shift, V23 the rounding term.
+TEXT ·fNEON(SB), NOSPLIT, $0-8
+	MOVD a+0(FP), R0
+	MOVD 0(R0), R1
+	MOVD 8(R0), R2
+	MOVD 16(R0), R3
+	MOVD 24(R0), R4
+	MOVD 32(R0), R5
+	MOVD 40(R0), R6
+	MOVD 48(R0), R7
+	MOVD 56(R0), R8
+	MOVD 64(R0), R9
+	MOVD 72(R0), R10
+	NEG  R10, R10
+	VDUP R10, V22.S4
+	MOVD 80(R0), R10
+	VDUP R10, V23.S4
+	MOVW 88(R0), R10
+	VDUP R10, V16.S4
+	MOVW 92(R0), R10
+	VDUP R10, V17.S4
+	MOVW 96(R0), R10
+	VDUP R10, V18.S4
+	MOVW 100(R0), R10
+	VDUP R10, V19.S4
+	MOVW 104(R0), R10
+	VDUP R10, V20.S4
+	MOVW 108(R0), R10
+	VDUP R10, V21.S4
+	MOVD $0, R11
+
+floop:
+	SUB  R11, R9, R12
+	CMP  $4, R12
+	BGE  ffull
+	SUB  $4, R9, R11
+
+ffull:
+	VEOR V0.B16, V0.B16, V0.B16
+	VEOR V1.B16, V1.B16, V1.B16
+	LSL  $2, R11, R12
+
+	// row 0
+	ADD  R12, R3, R13
+	VLD1 (R13), [V2.S4]
+	ADD  $8, R13, R14
+	VLD1 (R14), [V3.S4]
+	VADD V3.S4, V2.S4, V2.S4
+	VMUL V16.S4, V2.S4, V2.S4
+	VADD V2.S4, V0.S4, V0.S4
+	ADD  $4, R13, R14
+	VLD1 (R14), [V3.S4]
+	VMUL V17.S4, V3.S4, V3.S4
+	VADD V3.S4, V0.S4, V0.S4
+	ADD  R12, R6, R13
+	VLD1 (R13), [V2.S4]
+	ADD  $8, R13, R14
+	VLD1 (R14), [V3.S4]
+	VADD V3.S4, V2.S4, V2.S4
+	VMUL V16.S4, V2.S4, V2.S4
+	VADD V2.S4, V1.S4, V1.S4
+	ADD  $4, R13, R14
+	VLD1 (R14), [V3.S4]
+	VMUL V17.S4, V3.S4, V3.S4
+	VADD V3.S4, V1.S4, V1.S4
+
+	// row 1
+	ADD  R12, R4, R13
+	VLD1 (R13), [V2.S4]
+	ADD  $8, R13, R14
+	VLD1 (R14), [V3.S4]
+	VADD V3.S4, V2.S4, V2.S4
+	VMUL V18.S4, V2.S4, V2.S4
+	VADD V2.S4, V0.S4, V0.S4
+	ADD  $4, R13, R14
+	VLD1 (R14), [V3.S4]
+	VMUL V19.S4, V3.S4, V3.S4
+	VADD V3.S4, V0.S4, V0.S4
+	ADD  R12, R7, R13
+	VLD1 (R13), [V2.S4]
+	ADD  $8, R13, R14
+	VLD1 (R14), [V3.S4]
+	VADD V3.S4, V2.S4, V2.S4
+	VMUL V18.S4, V2.S4, V2.S4
+	VADD V2.S4, V1.S4, V1.S4
+	ADD  $4, R13, R14
+	VLD1 (R14), [V3.S4]
+	VMUL V19.S4, V3.S4, V3.S4
+	VADD V3.S4, V1.S4, V1.S4
+
+	// row 2
+	ADD  R12, R5, R13
+	VLD1 (R13), [V2.S4]
+	ADD  $8, R13, R14
+	VLD1 (R14), [V3.S4]
+	VADD V3.S4, V2.S4, V2.S4
+	VMUL V20.S4, V2.S4, V2.S4
+	VADD V2.S4, V0.S4, V0.S4
+	ADD  $4, R13, R14
+	VLD1 (R14), [V3.S4]
+	VMUL V21.S4, V3.S4, V3.S4
+	VADD V3.S4, V0.S4, V0.S4
+	ADD  R12, R8, R13
+	VLD1 (R13), [V2.S4]
+	ADD  $8, R13, R14
+	VLD1 (R14), [V3.S4]
+	VADD V3.S4, V2.S4, V2.S4
+	VMUL V20.S4, V2.S4, V2.S4
+	VADD V2.S4, V1.S4, V1.S4
+	ADD  $4, R13, R14
+	VLD1 (R14), [V3.S4]
+	VMUL V21.S4, V3.S4, V3.S4
+	VADD V3.S4, V1.S4, V1.S4
+
+	ADD   R11<<1, R2, R13
+	VLD1  (R13), [V4.H4]
+	VUXTL V4.H4, V4.S4
+	VMUL  V4.S4, V0.S4, V0.S4
+	VADD  V1.S4, V0.S4, V0.S4
+	VADD  V23.S4, V0.S4, V0.S4
+	VSSHL V22.S4, V0.S4, V0.S4
+	ADD   R12, R1, R13
+	VST1  [V0.S4], (R13)
+	ADD   $4, R11
+	CMP   R9, R11
+	BLT   floop
+	RET
+
+// func mixNEON(a *mixArgs)
+//
+// V16 wu, V17 wa, V18 wb, V19 max, V20 rnd, V21 zero, V22 minus 11.
+TEXT ·mixNEON(SB), NOSPLIT, $0-8
+	MOVD a+0(FP), R0
+	MOVD 0(R0), R1
+	MOVD 8(R0), R2
+	MOVD 16(R0), R3
+	MOVD 24(R0), R4
+	MOVD 32(R0), R5
+	MOVD 40(R0), R6
+	VDUP R6, V16.S4
+	MOVD 48(R0), R6
+	VDUP R6, V17.S4
+	MOVD 56(R0), R6
+	VDUP R6, V18.S4
+	MOVD 64(R0), R6
+	VDUP R6, V19.S4
+	MOVD 72(R0), R6
+	VDUP R6, V20.S4
+	MOVD $-11, R6
+	VDUP R6, V22.S4
+	VEOR V21.B16, V21.B16, V21.B16
+	MOVD $0, R7
+
+mloop:
+	SUB  R7, R5, R8
+	CMP  $4, R8
+	BGE  mfull
+	SUB  $4, R5, R7
+
+mfull:
+	ADD   R7<<1, R2, R9
+	VLD1  (R9), [V0.H4]
+	VUXTL V0.H4, V0.S4
+	VSHL  $4, V0.S4, V0.S4
+	VMUL  V16.S4, V0.S4, V0.S4
+	ADD   R7<<2, R3, R9
+	VLD1  (R9), [V1.S4]
+	VMUL  V17.S4, V1.S4, V1.S4
+	VADD  V1.S4, V0.S4, V0.S4
+	ADD   R7<<2, R4, R9
+	VLD1  (R9), [V1.S4]
+	VMUL  V18.S4, V1.S4, V1.S4
+	VADD  V1.S4, V0.S4, V0.S4
+	VADD  V20.S4, V0.S4, V0.S4
+	VSSHL V22.S4, V0.S4, V0.S4
+	VSMAX V21.S4, V0.S4, V0.S4
+	VSMIN V19.S4, V0.S4, V0.S4
+	VUQXTN V0.S4, V0.H4
+	ADD   R7<<1, R1, R9
+	VST1  [V0.H4], (R9)
+	ADD   $4, R7
+	CMP   R5, R7
+	BLT   mloop
+	RET
