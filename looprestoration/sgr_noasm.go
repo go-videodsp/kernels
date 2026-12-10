@@ -1,3 +1,5 @@
+//go:build (!arm64 && !amd64) || purego
+
 package looprestoration
 
 func rowVert(vs, vq []int32, src []uint16, stride, n, span int) {
