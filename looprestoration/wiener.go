@@ -50,8 +50,8 @@ type WienerParams struct {
 // are compared).
 //
 // Wiener does NOT check that every sample of src is below 1<<BitDepth: a scan
-// of the (h+6)*(w+6) samples would add about 30 to 50 % to the kernel
-// (BenchmarkSampleCheck), so the caller guarantees it. The portable code and
+// of the (h+6)*(w+6) samples would roughly double the kernel's
+// time at 64x64 (BenchmarkSampleCheck, Apple M4 Max, best of 5), so the caller guarantees it. The portable code and
 // the kernels agree, and match the clause, for every sample up to 32767; above
 // that the kernels read the sample as negative. A sample outside the range
 // never causes an access outside src, tmp and dst.
