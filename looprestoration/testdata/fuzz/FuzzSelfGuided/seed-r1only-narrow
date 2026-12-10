@@ -1,0 +1,8 @@
+go test fuzz v1
+[]byte("\x01\x80\x7f\x03\xfe")
+byte('\x06')
+byte('\x01')
+byte('\x01')
+byte('\x0e')
+int8(31)
+int8(-32)
