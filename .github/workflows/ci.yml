@@ -89,6 +89,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go env GOARCH && go test -count=1 ./...
+      - name: AVX2 kernels are taken (amd64)
+        if: matrix.label == 'amd64'
+        run: go test -v -count=1 -run 'TestWhichKernel|TestSIMDTaken' ./looprestoration/... -args -require-simd
 
   # The other 64-bit targets run the portable reference under qemu-user
   # (s390x is the big-endian check). The emulator lookup follows
