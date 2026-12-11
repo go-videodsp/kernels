@@ -264,7 +264,7 @@ func TestIntermediateFitsInt16(t *testing.T) {
 			}
 		}
 		// Without the clip the sums would not fit int16 (the bound is the
-		// clause's): at 10 bits the largest spec filter reaches 1023*376/8.
+		// clause's): at 10 bits the largest spec filter reaches 1023*308/8.
 		if !reachedLo && !reachedHi {
 			t.Errorf("bd %d: the extreme samples never reached a clip bound; the test does not exercise it", bd)
 		}

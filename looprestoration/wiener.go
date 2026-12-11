@@ -16,8 +16,8 @@ const (
 	WienerBorder = 3
 
 	// wienerMaxTapSum bounds the sum of the absolute values of a filter's taps. The
-	// filters of 7.17.5 reach 376 (taps 2*(10+23+46) plus the centre 218 at
-	// most); the bound keeps every int32 sum of the kernels far from overflow
+	// filters of 7.17.5 reach 308 (c = -5, -23, -17: taps 2*(5+23+17) plus the
+	// centre 218); the bound keeps every int32 sum of the kernels far from overflow
 	// (2048 * 32767 < 2^26) and is the only restriction on a filter, which need
 	// not be symmetric for the kernels.
 	wienerMaxTapSum = 2048
@@ -45,16 +45,17 @@ type WienerParams struct {
 //
 // Wiener panics, before touching dst, when a size, the bit depth or a filter is
 // out of range (the sum of the absolute taps of a filter exceeds 2048; the
-// filters of 7.17.5 sum to at most 376), a stride or a length is too short for
+// filters of 7.17.5 sum to at most 308), a stride or a length is too short for
 // the window, or two of dst, src and tmp share memory (their address ranges
 // are compared).
 //
-// Wiener does NOT check that every sample of src is below 1<<BitDepth: a scan
-// of the (h+6)*(w+6) samples would roughly double the kernel's
-// time at 64x64 (BenchmarkSampleCheck, Apple M4 Max, best of 5), so the caller guarantees it. The portable code and
-// the kernels agree, and match the clause, for every sample up to 32767; above
-// that the kernels read the sample as negative. A sample outside the range
-// never causes an access outside src, tmp and dst.
+// Wiener does NOT check that every sample of src is at most (1<<BitDepth)-1:
+// a scan of the (h+6)*(w+6) samples would roughly double the kernel's time at
+// 64x64 (BenchmarkSampleCheck, Apple M4 Max, best of 5), so the caller
+// guarantees it. The output is bit-identical to the clause only for in-range
+// samples (at most (1<<BitDepth)-1); the tests happen to agree up to 32767, but
+// that is not promised, and above it the kernels read the sample as negative.
+// A sample outside the range never causes an access outside src, tmp and dst.
 func Wiener(dst []uint16, dstStride int, src []uint16, srcStride int, w, h int, p *WienerParams, tmp []int16) {
 	if w < 1 || w > WienerMaxWidth || h < 1 || h > WienerMaxHeight {
 		panic(fmt.Sprintf("looprestoration: Wiener block %dx%d outside 1..%d x 1..%d", w, h, WienerMaxWidth, WienerMaxHeight))
