@@ -9,14 +9,14 @@ import (
 	"unsafe"
 )
 
-// guardAtStart picks which end of the buffers of guarded touches an
+// guardAtStart picks which end of the buffers of sgrGuarded touches an
 // inaccessible page.
 var guardAtStart bool
 
-// guarded returns n bytes ending exactly at an inaccessible page (or, with
+// sgrGuarded returns n bytes ending exactly at an inaccessible page (or, with
 // guardAtStart, starting right after one), so that one access past that end
 // faults.
-func guarded(t *testing.T, n int) []byte {
+func sgrGuarded(t *testing.T, n int) []byte {
 	t.Helper()
 	ps := syscall.Getpagesize()
 	size := (n+ps-1)/ps*ps + 2*ps
@@ -38,12 +38,12 @@ func guarded(t *testing.T, n int) []byte {
 }
 
 func guardedU16(t *testing.T, n int) []uint16 {
-	b := guarded(t, n*2)
+	b := sgrGuarded(t, n*2)
 	return unsafe.Slice((*uint16)(unsafe.Pointer(&b[0])), n)
 }
 
 func guardedI32(t *testing.T, n int, rng *rand.Rand, mod int) []int32 {
-	b := guarded(t, n*4)
+	b := sgrGuarded(t, n*4)
 	s := unsafe.Slice((*int32)(unsafe.Pointer(&b[0])), n)
 	for i := range s {
 		s[i] = int32(rng.Intn(mod))
@@ -131,14 +131,14 @@ func TestGuardPage(t *testing.T) {
 				bd := 8 + 2*(w%2)
 				stride := w + 6
 				ref, _ := makeSrc(rng, w, h, bd, 0)
-				sb := guarded(t, stride*(h+6)*2)
+				sb := sgrGuarded(t, stride*(h+6)*2)
 				src := unsafe.Slice((*uint16)(unsafe.Pointer(&sb[0])), stride*(h+6))
 				for i := range src {
 					src[i] = ref[i%len(ref)]
 				}
-				db := guarded(t, w*h*2)
+				db := sgrGuarded(t, w*h*2)
 				dst := unsafe.Slice((*uint16)(unsafe.Pointer(&db[0])), w*h)
-				cb := guarded(t, SelfGuidedScratch(w, h)*4)
+				cb := sgrGuarded(t, SelfGuidedScratch(w, h)*4)
 				sc := unsafe.Slice((*int32)(unsafe.Pointer(&cb[0])), SelfGuidedScratch(w, h))
 				p := setParams(set, bd, -20, 40)
 				SelfGuided(dst, w, src, stride, w, h, p, sc)

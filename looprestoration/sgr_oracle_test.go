@@ -17,7 +17,7 @@ func setParams(set, bd, w0, w1 int) *SelfGuidedParams {
 	return &SelfGuidedParams{Radius: [2]int{s[0], s[2]}, Eps: [2]int{s[1], s[3]}, W0: w0, W1: w1, BitDepth: bd}
 }
 
-func round2(x int64, n uint) int64 {
+func sgrRound2(x int64, n uint) int64 {
 	if n == 0 {
 		return x
 	}
@@ -42,10 +42,10 @@ func oracle(src []uint16, stride, w, h int, p *SelfGuidedParams) []uint16 {
 				sum += c
 			}
 		}
-		a = round2(a, 2*bd)
-		d := round2(sum, bd)
+		a = sgrRound2(a, 2*bd)
+		d := sgrRound2(sum, bd)
 		pp := max(0, a*n-d*d)
-		z := round2(pp*s, 20)
+		z := sgrRound2(pp*s, 20)
 		var a2 int64
 		switch {
 		case z >= 255:
@@ -56,7 +56,7 @@ func oracle(src []uint16, stride, w, h int, p *SelfGuidedParams) []uint16 {
 			a2 = ((z << 8) + z/2) / (z + 1)
 		}
 		b2 := (256 - a2) * sum * oneOverN
-		return a2, round2(b2, 12)
+		return a2, sgrRound2(b2, 12)
 	}
 	F := func(k, i, j int) int64 {
 		var sa, sb, sh int64
@@ -93,7 +93,7 @@ func oracle(src []uint16, stride, w, h int, p *SelfGuidedParams) []uint16 {
 			}
 			sh = 5
 		}
-		return round2(sa*u(i, j)+sb, uint(8+sh-4))
+		return sgrRound2(sa*u(i, j)+sb, uint(8+sh-4))
 	}
 	out := make([]uint16, w*h)
 	w1, w2 := int64(p.W1), int64(128-p.W0-p.W1)
@@ -111,7 +111,7 @@ func oracle(src []uint16, stride, w, h int, p *SelfGuidedParams) []uint16 {
 			} else {
 				v += w2 * uu
 			}
-			s := round2(v, 11)
+			s := sgrRound2(v, 11)
 			out[i*w+j] = uint16(min(max(s, 0), 1<<(bd+8)-1))
 		}
 	}
@@ -145,7 +145,7 @@ func run(src []uint16, stride, w, h int, p *SelfGuidedParams) []uint16 {
 	return dst
 }
 
-func check(t *testing.T, src []uint16, stride, w, h int, p *SelfGuidedParams) {
+func sgrCheck(t *testing.T, src []uint16, stride, w, h int, p *SelfGuidedParams) {
 	t.Helper()
 	got, want := run(src, stride, w, h, p), oracle(src, stride, w, h, p)
 	for i := range want {
@@ -173,7 +173,7 @@ func TestBothPassesOff(t *testing.T) {
 						}
 					}
 				}
-				check(t, src, stride, w, h, p)
+				sgrCheck(t, src, stride, w, h, p)
 			}
 		}
 	}
@@ -185,7 +185,7 @@ func TestOracleAllSizes(t *testing.T) {
 		for w := 1; w <= 40; w++ {
 			bd := []int{8, 10, 12}[(w+h)%3]
 			src, st := makeSrc(rng, w, h, bd, (w*h)%5)
-			check(t, src, st, w, h, setParams((w*7+h)%16, bd, rng.Intn(128)-96, rng.Intn(128)-32))
+			sgrCheck(t, src, st, w, h, setParams((w*7+h)%16, bd, rng.Intn(128)-96, rng.Intn(128)-32))
 		}
 	}
 	for set := 0; set < 16; set++ {
@@ -193,7 +193,7 @@ func TestOracleAllSizes(t *testing.T) {
 			for kind := 0; kind < 5; kind++ {
 				for _, wh := range [][2]int{{384, 64}, {17, 9}} {
 					src, st := makeSrc(rng, wh[0], wh[1], bd, kind)
-					check(t, src, st, wh[0], wh[1], setParams(set, bd, rng.Intn(128)-96, rng.Intn(128)-32))
+					sgrCheck(t, src, st, wh[0], wh[1], setParams(set, bd, rng.Intn(128)-96, rng.Intn(128)-32))
 				}
 			}
 		}
@@ -208,7 +208,7 @@ func TestExtremeWeights(t *testing.T) {
 				for _, bd := range []int{8, 12} {
 					for kind := 0; kind < 5; kind++ {
 						src, st := makeSrc(rng, 33, 12, bd, kind)
-						check(t, src, st, 33, 12, setParams(set, bd, w0, w1))
+						sgrCheck(t, src, st, 33, 12, setParams(set, bd, w0, w1))
 					}
 				}
 			}
@@ -250,8 +250,8 @@ func TestRangeBounds(t *testing.T) {
 					mx := int64(1<<bd - 1)
 					sum, sq := int64(half)*mx, int64(half)*mx*mx
 					b := uint(bd - 8)
-					a := round2(sq, 2*b)
-					d := round2(sum, b)
+					a := sgrRound2(sq, 2*b)
+					d := sgrRound2(sum, b)
 					p := max(0, a*int64(n)-d*d)
 					if uint64(p) > pBound(n) {
 						t.Fatalf("bd %d n %d half %d: p %d exceeds bound %d", bd, n, half, p, pBound(n))
@@ -329,6 +329,6 @@ func FuzzSelfGuided(f *testing.F) {
 			}
 		}
 		p := setParams(int(set)%16, bd, min(max(int(w0), -96), 31), min(max(int(w1), -32), 95))
-		check(t, src, stride, ww, hh, p)
+		sgrCheck(t, src, stride, ww, hh, p)
 	})
 }

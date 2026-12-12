@@ -4,7 +4,6 @@ package looprestoration
 
 import (
 	"math/rand"
-	"os"
 	"testing"
 	"time"
 	"unsafe"
@@ -13,7 +12,7 @@ import (
 func setPortable(on bool) { forcePortable = on }
 
 // The assembly reads these structs at fixed offsets (sgr_amd64.s, sgr_arm64.s).
-func TestArgsLayout(t *testing.T) {
+func TestSGRArgsLayout(t *testing.T) {
 	type off struct {
 		name      string
 		got, want uintptr
@@ -65,24 +64,33 @@ func timeRuns(w, h int, p *SelfGuidedParams, src []uint16, stride int, portable 
 	return best
 }
 
-// TestWhichKernel fails when the CPU cannot run the vector kernels, so a CI
-// lane on a machine that should have them cannot pass on the portable code.
-func TestWhichKernel(t *testing.T) {
-	if !simdOK() {
-		t.Fatal("the CPU lacks the instructions of the vector kernels: the portable code would run")
+// skipOrFailNoSIMD skips on a CPU without the vector kernels' instructions, and
+// fails when -require-simd is given (CI does, so a runner that lost AVX2
+// cannot turn these tests into portable-code tests).
+func skipOrFailNoSIMD(t *testing.T) {
+	t.Helper()
+	if simdOK() {
+		return
+	}
+	if *requireSIMD {
+		t.Fatal("-require-simd: the CPU lacks the instructions of the vector kernels")
+	}
+	t.Skip("the CPU lacks the instructions of the vector kernels")
+}
+
+// TestSGRWhichKernel checks that the vector kernels are the ones dispatched to.
+func TestSGRWhichKernel(t *testing.T) {
+	skipOrFailNoSIMD(t)
+	if forcePortable {
+		t.Fatal("forcePortable is set")
 	}
 }
 
-// TestSIMDTaken fails when the vector kernels are not the ones running: the
+// TestSGRSIMDTaken fails when the vector kernels are not the ones running: the
 // portable code is slower by a wide margin, and a portable-against-portable
 // control shows the timing is stable enough to say so.
-func TestSIMDTaken(t *testing.T) {
-	if !simdOK() {
-		if os.Getenv("SGR_REQUIRE_SIMD") != "" {
-			t.Fatal("the CPU lacks the instructions of the vector kernels")
-		}
-		t.Skip("the CPU lacks the instructions of the vector kernels (SGR_REQUIRE_SIMD=1 makes this a failure)")
-	}
+func TestSGRSIMDTaken(t *testing.T) {
+	skipOrFailNoSIMD(t)
 	if testing.Short() {
 		t.Skip("timing")
 	}
