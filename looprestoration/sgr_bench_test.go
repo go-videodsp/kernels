@@ -8,7 +8,10 @@ import (
 
 // TestA2Float: the vector kernels divide in float32; the quotient equals the
 // integer division of 7.17.3 for every z, so the table ctab and the float
-// path agree.
+// path agree. The float path handles z == 0 and z == 255 apart on purpose: the
+// kernels select those two with compare masks (z == 0 gives 1, z >= 255 gives
+// 256) and divide only for 1..254, where the quotient is checked here; the
+// formula would give 0 and 255 at the two ends, which 7.17.3 does not.
 func TestA2Float(t *testing.T) {
 	for z := 0; z <= 255; z++ {
 		var want uint32

@@ -155,6 +155,30 @@ func check(t *testing.T, src []uint16, stride, w, h int, p *SelfGuidedParams) {
 	}
 }
 
+// TestBothPassesOff: with Radius {0, 0} the weights sum to 128 whatever W0
+// and W1 are, so the output is the centre of the input (7.17.2).
+func TestBothPassesOff(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	for _, bd := range []int{8, 10, 12} {
+		for _, wh := range [][2]int{{1, 1}, {7, 3}, {33, 5}, {64, 4}} {
+			w, h := wh[0], wh[1]
+			for kind := 0; kind < 5; kind++ {
+				src, stride := makeSrc(rng, w, h, bd, kind)
+				p := &SelfGuidedParams{BitDepth: bd, W0: rng.Intn(128) - 96, W1: rng.Intn(128) - 32}
+				got := run(src, stride, w, h, p)
+				for i := 0; i < h; i++ {
+					for j := 0; j < w; j++ {
+						if want := src[(3+i)*stride+3+j]; got[i*w+j] != want {
+							t.Fatalf("%dx%d bd %d %+v: [%d,%d] got %d want the input %d", w, h, bd, *p, i, j, got[i*w+j], want)
+						}
+					}
+				}
+				check(t, src, stride, w, h, p)
+			}
+		}
+	}
+}
+
 func TestOracleAllSizes(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	for h := 1; h <= 40; h++ {

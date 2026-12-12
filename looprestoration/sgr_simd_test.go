@@ -4,6 +4,7 @@ package looprestoration
 
 import (
 	"math/rand"
+	"os"
 	"testing"
 	"time"
 	"unsafe"
@@ -64,12 +65,23 @@ func timeRuns(w, h int, p *SelfGuidedParams, src []uint16, stride int, portable 
 	return best
 }
 
+// TestWhichKernel fails when the CPU cannot run the vector kernels, so a CI
+// lane on a machine that should have them cannot pass on the portable code.
+func TestWhichKernel(t *testing.T) {
+	if !simdOK() {
+		t.Fatal("the CPU lacks the instructions of the vector kernels: the portable code would run")
+	}
+}
+
 // TestSIMDTaken fails when the vector kernels are not the ones running: the
 // portable code is slower by a wide margin, and a portable-against-portable
 // control shows the timing is stable enough to say so.
 func TestSIMDTaken(t *testing.T) {
 	if !simdOK() {
-		t.Fatal("the CPU lacks the instructions of the vector kernels")
+		if os.Getenv("SGR_REQUIRE_SIMD") != "" {
+			t.Fatal("the CPU lacks the instructions of the vector kernels")
+		}
+		t.Skip("the CPU lacks the instructions of the vector kernels (SGR_REQUIRE_SIMD=1 makes this a failure)")
 	}
 	if testing.Short() {
 		t.Skip("timing")
@@ -93,6 +105,9 @@ func TestSIMDTaken(t *testing.T) {
 			t.Skipf("control %.2f: timing unstable", ctl)
 		}
 		if ratio < 1.5 {
+			if try < 4 {
+				continue // a slow vector run may be the machine's noise: measure again
+			}
 			t.Fatalf("vector kernels only x%.2f faster than the portable code: not taken?", ratio)
 		}
 		return

@@ -30,7 +30,8 @@ const (
 // pass 0 and 1 for pass 1) and Eps[k] is the table's eps for that pass. W0 and
 // W1 are SgrXqd[0] and SgrXqd[1] (w2 = 128 - W0 - W1; W0 weights pass 0, W1 the
 // source and w2 pass 1). Pass 0 computes its a and b arrays on odd rows only
-// (7.17.3), so row 0 of the block must be an even row of the plane.
+// (7.17.3). The parity is that of the row inside the block: row 0 of the block
+// counts as even, whatever its row in the plane.
 type SelfGuidedParams struct {
 	Radius   [2]int
 	Eps      [2]int
