@@ -162,7 +162,7 @@ func TestVP9ConvolveIntoPanics(t *testing.T) {
 	call("src right of window", func() { VP9Convolve8Into(dst, 16, src, 1589, 40, &scratch, 0, 1, 0, 8, 1, false) })
 	call("copy past the end", func() { VP9Convolve8Into(dst, 16, src, 39*40+35, 40, &scratch, 0, 0, 0, 8, 8, false) })
 	call("dst too short", func() { VP9Convolve8Into(dst[:100], 16, src, base, 40, &scratch, 0, 1, 1, 8, 8, false) })
-	call("huge stride", func() { VP9Convolve8Into(dst, 16, src, base, 1<<62, &scratch, 0, 1, 1, 8, 8, false) })
+	call("huge stride", func() { VP9Convolve8Into(dst, 16, src, base, math.MaxInt, &scratch, 0, 1, 1, 8, 8, false) })
 	call("huge dst stride", func() { VP9Convolve8Into(dst, math.MaxInt, src, base, 40, &scratch, 0, 1, 1, 8, 8, false) })
 	call("huge w", func() { VP9Convolve8Into(dst, math.MaxInt, src, base, 40, &scratch, 0, 1, 1, math.MaxInt, 8, false) })
 	call("huge h", func() { VP9Convolve8Into(dst, 16, src, base, 40, &scratch, 0, 1, 1, 8, math.MaxInt-1, false) })
