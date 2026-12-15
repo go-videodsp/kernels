@@ -167,9 +167,28 @@ func TestVP9ConvolveIntoPanics(t *testing.T) {
 	call("huge w", func() { VP9Convolve8Into(dst, math.MaxInt, src, base, 40, &scratch, 0, 1, 1, math.MaxInt, 8, false) })
 	call("huge h", func() { VP9Convolve8Into(dst, 16, src, base, 40, &scratch, 0, 1, 1, 8, math.MaxInt-1, false) })
 	call("empty src", func() { VP9Convolve8Into(dst, 16, nil, 0, 40, &scratch, 0, 1, 1, 8, 8, false) })
-	// An empty block is not a violation, whatever the slices.
-	VP9Convolve8Into(nil, 0, nil, 0, 0, nil, 0, 1, 1, 0, 8, false)
-	VP9Convolve8Into(nil, 0, nil, 0, 0, nil, 0, 1, 1, 8, 0, true)
+}
+
+// An empty block is not a violation, whatever the slices, the strides or the
+// scratch: it returns without a panic and writes nothing.
+func TestVP9ConvolveIntoEmptyBlock(t *testing.T) {
+	dst := []byte{1, 2, 3}
+	for _, c := range [][2]int{{0, 8}, {8, 0}, {0, 0}} {
+		for _, sub := range [][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+			func() {
+				defer func() {
+					if e := recover(); e != nil {
+						t.Errorf("block %v sub %v: panicked: %v", c, sub, e)
+					}
+				}()
+				VP9Convolve8Into(nil, -1, nil, -5, -1, nil, 0, sub[0], sub[1], c[0], c[1], true)
+				VP9Convolve8Into(dst, 0, nil, 0, 0, nil, 3, sub[0], sub[1], c[0], c[1], false)
+			}()
+		}
+	}
+	if !bytes.Equal(dst, []byte{1, 2, 3}) {
+		t.Error("an empty block wrote")
+	}
 }
 
 // The 1-D forms and the copy take no scratch.
