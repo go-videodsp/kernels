@@ -86,6 +86,98 @@ func VP9Convolve8Avg(dst []byte, dstStride int, src []byte, off, srcStride int, 
 	vp9Conv2D(dst, dstStride, src, off, srcStride, tapsH, tapsV, w, h, true)
 }
 
+// VP9ConvScratch is the size of the scratch block VP9Convolve8Into takes: the
+// (64+7) rows of 64 samples of the intermediate of a 2-D convolution.
+const VP9ConvScratch = vp9ConvRows * vp9ConvMax
+
+// VP9Convolve8Into is the whole of libvpx's vp9_convolve dispatch for a step of
+// 16 in one call: vpx_convolve_copy, vpx_convolve8_horiz, vpx_convolve8_vert or
+// vpx_convolve8, with their _avg forms when avg is set, chosen by whether subX
+// and subY (the sub-sample positions 0..15) are zero, with the taps of
+// kernel[subX] / kernel[subY] of the given filter (VP9FilterRegular, ...,
+// VP9FilterBilinear), read from a static table.
+//
+// Unlike the functions above, off is the position of the block itself: the call
+// reads 3 samples before and 4 after the block in each direction whose position
+// is not zero (columns for subX, rows for subY), and nothing else. The footprint
+// is proved against the slices once per call; every violation panics before
+// anything is written, as for the other entries: a negative size, a negative
+// srcStride, a dstStride smaller than w, a filter outside 0..3, a position
+// outside 0..15, a nil scratch when both positions are not zero, or a window
+// that does not fit. A block with w or h equal to 0 is empty. dst, src and
+// scratch must not overlap.
+//
+// scratch is the caller's intermediate block of the 2-D form (w and h up to 64;
+// larger blocks allocate); it is not zeroed and not read before it is written,
+// so a decoder owns one for all its calls. The result is the bytes of the scalar
+// reference whatever the target.
+func VP9Convolve8Into(dst []byte, ds int, src []byte, off, ss int, scratch *[VP9ConvScratch]byte, filter, subX, subY, w, h int, avg bool) {
+	if uint(filter) >= vp9FilterCount || uint(subX) >= 16 || uint(subY) >= 16 {
+		panic(fmt.Sprintf("mc: VP9 convolve filter %d positions %d,%d out of range", filter, subX, subY))
+	}
+	if w < 0 || h < 0 {
+		panic(fmt.Sprintf("mc: VP9 convolve block %dx%d is negative", w, h))
+	}
+	if w == 0 || h == 0 {
+		return
+	}
+	if ss < 0 || ds < w {
+		panic(fmt.Sprintf("mc: VP9 convolve strides do not fit: source %d (must not be negative), destination %d (at least the width %d)", ss, ds, w))
+	}
+	if subX != 0 && subY != 0 && scratch == nil {
+		panic("mc: VP9 convolve 2-D form needs a scratch block")
+	}
+	var rowsBefore, rowsAfter, colsBefore, colsAfter int
+	if subY != 0 {
+		rowsBefore, rowsAfter = 3, 4
+	}
+	if subX != 0 {
+		colsBefore, colsAfter = 3, 4
+	}
+	// h-1+4 and w-1+4 wrap negative for a size near the maximum int: refused.
+	if _, _, ok := bounds.Window(len(src), off, ss, rowsBefore, h-1+rowsAfter, colsBefore, w-1+colsAfter); !ok {
+		panic(fmt.Sprintf("mc: VP9 convolve source window around %dx%d does not fit: offset %d stride %d length %d", w, h, off, ss, len(src)))
+	}
+	if _, _, ok := bounds.Window(len(dst), 0, ds, 0, h-1, 0, w-1); !ok {
+		panic(fmt.Sprintf("mc: VP9 convolve destination block %dx%d does not fit: stride %d length %d", w, h, ds, len(dst)))
+	}
+	if subX == 0 && subY == 0 {
+		for y := 0; y < h; y++ {
+			d, s := dst[y*ds:y*ds+w], src[off+y*ss:off+y*ss+w]
+			if !avg {
+				copy(d, s)
+				continue
+			}
+			for x := range d {
+				d[x] = byte((int(d[x]) + int(s[x]) + 1) >> 1)
+			}
+		}
+		return
+	}
+	vp9ConvInto(dst, ds, src, off, ss, scratch, filter, subX, subY, w, h, avg)
+}
+
+// vp9ConvIntoRef is VP9Convolve8Into's body for a proved footprint on the
+// scalar reference (the fallback of every target).
+func vp9ConvIntoRef(dst []byte, ds int, src []byte, off, ss int, scratch *[VP9ConvScratch]byte, filter, subX, subY, w, h int, avg bool) {
+	switch {
+	case subY == 0:
+		vp9ConvRef(dst, ds, src, off-3, ss, &vp9FilterTaps[filter][subX], w, h, false, avg)
+	case subX == 0:
+		vp9ConvRef(dst, ds, src, off-3*ss, ss, &vp9FilterTaps[filter][subY], w, h, true, avg)
+	default:
+		tmp := scratch[:]
+		if w > vp9ConvMax || h > vp9ConvMax {
+			tmp = make([]byte, (h+7)*w)
+			vp9ConvRef(tmp, w, src, off-3*ss-3, ss, &vp9FilterTaps[filter][subX], w, h+7, false, false)
+			vp9ConvRef(dst, ds, tmp, 0, w, &vp9FilterTaps[filter][subY], w, h, true, avg)
+			return
+		}
+		vp9ConvRef(tmp, vp9ConvMax, src, off-3*ss-3, ss, &vp9FilterTaps[filter][subX], w, h+7, false, false)
+		vp9ConvRef(dst, ds, tmp, 0, vp9ConvMax, &vp9FilterTaps[filter][subY], w, h, true, avg)
+	}
+}
+
 // vp9Conv2D runs the two passes through a stack block of 64-sample rows.
 func vp9Conv2D(dst []byte, ds int, src []byte, off, ss int, tapsH, tapsV *[8]int16, w, h int, avg bool) {
 	if w == 0 || h == 0 {
