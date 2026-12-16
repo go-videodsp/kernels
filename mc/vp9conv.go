@@ -3,6 +3,7 @@ package mc
 import (
 	"fmt"
 	"math/bits"
+	"sync/atomic"
 
 	"github.com/go-videodsp/kernels/internal/bounds"
 )
@@ -180,7 +181,12 @@ func vp9IntoFits(dstLen, ds, srcLen, off, ss, w, h, rowsBefore, rowsAfter, colsB
 	return vp9IntoSlow(dstLen, ds, srcLen, off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter)
 }
 
+// vp9IntoSlowCalls counts the proofs vp9IntoFits handed to bounds.Window, so a
+// test can assert that an ordinary block is decided without it.
+var vp9IntoSlowCalls atomic.Int64
+
 func vp9IntoSlow(dstLen, ds, srcLen, off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter int) bool {
+	vp9IntoSlowCalls.Add(1)
 	// h-1+4 and w-1+4 wrap negative for a size near the maximum int: refused.
 	if _, _, ok := bounds.Window(srcLen, off, ss, rowsBefore, h-1+rowsAfter, colsBefore, w-1+colsAfter); !ok {
 		return false

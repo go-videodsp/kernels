@@ -6,6 +6,27 @@ import (
 	"testing"
 )
 
+// TestVP9IntoFitsDecidesOrdinaryBlocks: a block of a real picture is proved
+// without bounds.Window, and an extreme one is handed to it.
+func TestVP9IntoFitsDecidesOrdinaryBlocks(t *testing.T) {
+	before := vp9IntoSlowCalls.Load()
+	if !vp9IntoFits(64*64, 64, 1920*1088, 3*1920+3, 1920, 64, 64, 3, 4, 3, 4) {
+		t.Fatal("an ordinary block was refused")
+	}
+	if vp9IntoFits(64*64, 64, 1920*1088, 3*1920+3, 1920, 64, 65, 3, 4, 3, 4) {
+		t.Fatal("a destination one row too tall was accepted")
+	}
+	if got := vp9IntoSlowCalls.Load(); got != before {
+		t.Fatalf("ordinary blocks reached bounds.Window %d times", got-before)
+	}
+	if vp9IntoFits(64*64, 64, 1920*1088, 3*1920+3, math.MaxInt, 64, 64, 3, 4, 3, 4) {
+		t.Fatal("a huge stride was accepted")
+	}
+	if vp9IntoSlowCalls.Load() == before {
+		t.Fatal("a huge stride was not handed to bounds.Window")
+	}
+}
+
 // TestVP9IntoFitsMatchesWindow: the single proof accepts exactly what the two
 // bounds.Window calls accept, on small values and on the extremes of int.
 func TestVP9IntoFitsMatchesWindow(t *testing.T) {
