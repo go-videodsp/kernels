@@ -28,14 +28,11 @@ func vp9FullPel(dst []byte, ds int, src []byte, off, ss, w, h int, avg bool) {
 			vp9AvgSWAR(unsafe.Pointer(unsafe.SliceData(dst)), ds, unsafe.Pointer(unsafe.SliceData(src[off:])), ss, w, h)
 			return
 		}
-		if w&1 == 0 && w <= vp9ConvMax && h <= vp9ConvMax {
-			if hevc.TryAverageBytesInPlace(dst, 0, ds, src, off, ss, w, h) == nil {
-				return
-			}
-			// A refusal here is an overlap of dst and src, which the
-			// contract forbids; the scalar loop below is the reference.
+		// The shared kernel refuses what it does not take (odd widths, past
+		// 64, an overlap of dst and src): the scalar loop is the reference.
+		if err := hevc.TryAverageBytesInPlace(dst, 0, ds, src, off, ss, w, h); err != nil {
+			vp9AvgRef(dst, ds, src, off, ss, w, h)
 		}
-		vp9AvgRef(dst, ds, src, off, ss, w, h)
 		return
 	}
 	d, s := unsafe.Pointer(unsafe.SliceData(dst)), unsafe.Pointer(unsafe.SliceData(src[off:]))

@@ -75,6 +75,25 @@ func TestVP9FullPelExtremes(t *testing.T) {
 	}
 }
 
+// TestVP9FullPelOverlappingAverage: a destination that overlaps its source is
+// refused by the shared kernel; the scalar loop then gives the model's bytes
+// (sample by sample, in order), so the refusal is answered, not dropped.
+func TestVP9FullPelOverlappingAverage(t *testing.T) {
+	r := rand.New(rand.NewSource(5))
+	for _, w := range []int{12, 32, 64} {
+		const h = 4
+		stride := w + 7
+		a := make([]byte, h*stride+w+2)
+		r.Read(a)
+		b := bytes.Clone(a)
+		vp9FullPel(a, stride, a, 1, stride, w, h, true)
+		fullPelWant(b, stride, b, 1, stride, w, h, true)
+		if !bytes.Equal(a, b) {
+			t.Fatalf("w=%d: overlapping average differs from the model", w)
+		}
+	}
+}
+
 // BenchmarkVP9FullPel: the full-sample entry per width, copy and average, on a
 // 64-row block of a 256-sample-stride plane (the cache-resident case of a
 // decoder's reference rows).
