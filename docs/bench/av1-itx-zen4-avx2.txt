@@ -1,0 +1,29 @@
+AV1Inverse2D on a Ryzen 9 7950X (Zen 4), AVX2, go1.27.4, one core (taskset -c 13),
+6 interleaved runs per side. "ref" is the same Go glue with the portable int64
+interpreter (-tags purego); kinds are 0 DCT, 1 ADST, 2 identity, rows and columns alike.
+
+goos: linux
+goarch: amd64
+pkg: github.com/go-videodsp/kernels/itx
+                         │      ref      │                simd                │
+                         │    sec/op     │   sec/op     vs base               │
+AV1Inverse2D/4x4/kind0     280.05n ±  1%   69.55n ± 2%  -75.17% (p=0.002 n=6)
+AV1Inverse2D/4x4/kind1     139.90n ±  0%   54.60n ± 0%  -60.97% (p=0.002 n=6)
+AV1Inverse2D/4x4/kind2     132.55n ±  0%   51.40n ± 0%  -61.23% (p=0.002 n=6)
+AV1Inverse2D/8x8/kind0      992.8n ± 11%   146.8n ± 0%  -85.21% (p=0.002 n=6)
+AV1Inverse2D/8x8/kind1     1174.0n ±  1%   159.1n ± 0%  -86.45% (p=0.002 n=6)
+AV1Inverse2D/8x8/kind2      412.2n ±  0%   118.3n ± 0%  -71.31% (p=0.002 n=6)
+AV1Inverse2D/16x16/kind0   4262.0n ±  5%   542.7n ± 0%  -87.27% (p=0.002 n=6)
+AV1Inverse2D/16x16/kind1   4914.5n ± 11%   564.7n ± 0%  -88.51% (p=0.002 n=6)
+AV1Inverse2D/16x16/kind2   1609.0n ±  1%   417.6n ± 0%  -74.05% (p=0.002 n=6)
+AV1Inverse2D/16x8/kind0    2126.0n ± 25%   265.3n ± 0%  -87.52% (p=0.002 n=6)
+AV1Inverse2D/16x8/kind1    2398.5n ± 17%   282.7n ± 1%  -88.21% (p=0.002 n=6)
+AV1Inverse2D/16x8/kind2     826.1n ± 13%   206.2n ± 0%  -75.04% (p=0.002 n=6)
+AV1Inverse2D/4x16/kind0    1104.0n ±  2%   165.1n ± 0%  -85.05% (p=0.002 n=6)
+AV1Inverse2D/4x16/kind1     886.9n ±  8%   167.6n ± 0%  -81.10% (p=0.002 n=6)
+AV1Inverse2D/4x16/kind2     461.4n ±  1%   132.9n ± 0%  -71.20% (p=0.002 n=6)
+geomean                     885.0n         173.6n       -80.38%
+
+The specification transcription the tests use as the oracle (the av1 decoder's
+recon.Inverse2D, DCT_DCT, same machine, median of 6): 4x4 335 ns, 8x8 1380 ns,
+16x16 6520 ns, so the kernels are 4.8, 9.4 and 12 times faster than it.
