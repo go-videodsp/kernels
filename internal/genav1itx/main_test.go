@@ -1,10 +1,13 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/go-videodsp/kernels/internal/av1itx"
 )
 
 // The checked-in files must be exactly what the generator writes.
@@ -62,5 +65,38 @@ func TestWriteAndExit(t *testing.T) {
 	main()
 	if code != 1 {
 		t.Errorf("exit code %d, want 1", code)
+	}
+}
+
+func mustPanic(t *testing.T, what string, f func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Errorf("%s: no panic", what)
+		}
+	}()
+	f()
+}
+
+// A kernel the builder cannot produce, or source gofmt rejects, stops the
+// generator instead of writing a partial file.
+func TestGeneratorRefusals(t *testing.T) {
+	oldBuild, oldFormat := build, formatSource
+	defer func() { build, formatSource = oldBuild, oldFormat }()
+
+	build = func(av1itx.Kind, int) (av1itx.Prog, bool) { return av1itx.Prog{}, false }
+	mustPanic(t, "build refuses", func() { variants([]int{4}) })
+	build = oldBuild
+
+	formatSource = func([]byte) ([]byte, error) { return nil, errors.New("bad source") }
+	mustPanic(t, "format refuses", func() { genDispatch("arm64", []int{4}) })
+}
+
+func TestHasH(t *testing.T) {
+	if hasH(av1itx.Prog{}) {
+		t.Error("an empty program has no Hadamard step")
+	}
+	if !hasH(av1itx.Prog{Ops: []av1itx.Op{{K: av1itx.OpH}}}) {
+		t.Error("a Hadamard step is not seen")
 	}
 }

@@ -46,11 +46,17 @@ type variant struct {
 
 func (v variant) points() int { return 1 << v.n }
 
+// build and formatSource are seams: a test makes each refuse.
+var (
+	build        = av1itx.Build
+	formatSource = format.Source
+)
+
 func variants(lanes []int) []variant {
 	var vs []variant
 	for _, k := range []av1itx.Kind{av1itx.DCT, av1itx.ADST, av1itx.Ident} {
 		for n := 2; n <= 4; n++ {
-			p, ok := av1itx.Build(k, n)
+			p, ok := build(k, n)
 			if !ok {
 				panic("av1itx.Build")
 			}
@@ -498,7 +504,7 @@ func genDispatch(goarch string, lanes []int) string {
 		}
 	}
 	e.raw("}\n")
-	src, err := format.Source([]byte(e.b.String()))
+	src, err := formatSource([]byte(e.b.String()))
 	if err != nil {
 		panic(err)
 	}

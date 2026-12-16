@@ -70,3 +70,59 @@ func TestRunClampsHadamard(t *testing.T) {
 		t.Error("a tight clamp changed nothing")
 	}
 }
+
+// Identity scaling of 7.13.2.15: sqrt2 (4), 2 (8), 2*sqrt2 (16), 4 (32).
+func TestRunIdentityScales(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		want func(x int64) int64
+	}{
+		{2, func(x int64) int64 { return (x*5793 + 2048) >> 12 }},
+		{3, func(x int64) int64 { return x * 2 }},
+		{4, func(x int64) int64 { return (x*11586 + 2048) >> 12 }},
+		{5, func(x int64) int64 { return x * 4 }},
+	} {
+		n0 := 1 << c.n
+		p := Prog{Kind: Ident, N: c.n}
+		if c.n <= 4 {
+			var ok bool
+			if p, ok = Build(Ident, c.n); !ok {
+				t.Fatalf("no identity %d", n0)
+			}
+		}
+		in := make([]int64, n0)
+		for i := range in {
+			in[i] = int64(i*37 - 400)
+		}
+		got := append([]int64(nil), in...)
+		Run(p, got, -1<<20, 1<<20)
+		for i, x := range in {
+			if got[i] != c.want(x) {
+				t.Errorf("identity%d(%d)=%d, want %d", n0, x, got[i], c.want(x))
+			}
+		}
+	}
+}
+
+// ADST8 and ADST16 negate some outputs: a flat positive input has the lowest
+// basis function (a quarter sine) as its dominant term, so every output stays
+// positive and falls with the index; a lost negation would flip a sign.
+func TestRunADSTNegatesOutputs(t *testing.T) {
+	for _, n := range []int{3, 4} {
+		p, ok := Build(ADST, n)
+		if !ok {
+			t.Fatalf("no ADST%d", 1<<n)
+		}
+		got := make([]int64, 1<<n)
+		for i := range got {
+			got[i] = int64(1000 + 10*i)
+		}
+		Run(p, got, -1<<20, 1<<20)
+		for i, v := range got {
+			if v <= 0 || (i > 0 && v > got[i-1]) {
+				t.Errorf("ADST%d output %v: want positive and non-increasing", 1<<n, got)
+				break
+			}
+		}
+	}
+}
