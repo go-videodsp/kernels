@@ -62,7 +62,11 @@ func av1passIdent16L4(buf *int32, stride, groups int, tmp *int32, hlo, hhi, rnd,
 
 // av1Pass is av1PassRef in assembly: lanes is a multiple of 4.
 func av1Pass(k AV1Kind, n int, buf *int32, stride, lanes int, tmp *int32, hlo, hhi, rnd, shift, clo, chi int) {
-	if cpu.HasAVX2 && lanes&7 == 0 {
+	if !cpu.HasAVX2 {
+		av1PassRef(k, n, buf, stride, lanes, hlo, hhi, rnd, shift, clo, chi)
+		return
+	}
+	if lanes&7 == 0 {
 		g := lanes / 8
 		switch k {
 		case AV1DCT:

@@ -469,11 +469,15 @@ func genDispatch(goarch string, lanes []int) string {
 	}
 	e.raw("// av1Pass is av1PassRef in assembly: lanes is a multiple of 4.\n")
 	e.raw("func av1Pass(k AV1Kind, n int, buf *int32, stride, lanes int, tmp *int32, hlo, hhi, rnd, shift, clo, chi int) {\n")
+	if goarch == "amd64" {
+		// Every kernel, the four-lane ones included, uses AVX2 (VPBROADCASTD).
+		e.raw("\tif !cpu.HasAVX2 {\n\t\tav1PassRef(k, n, buf, stride, lanes, hlo, hhi, rnd, shift, clo, chi)\n\t\treturn\n\t}\n")
+	}
 	for _, l := range lanes {
 		ind := "\t"
 		switch {
 		case goarch == "amd64" && l == 8:
-			e.raw("\tif cpu.HasAVX2 && lanes&7 == 0 {\n")
+			e.raw("\tif lanes&7 == 0 {\n")
 			ind = "\t\t"
 		case goarch == "amd64" && l == 4:
 			// fall through to the 4-lane code below

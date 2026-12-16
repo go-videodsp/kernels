@@ -29,7 +29,8 @@ const (
 // Transform_Row_Shift of the transform size.
 //
 // It is bit-identical to the specification for every dq within
-// +-2^(7+bitDepth), the range Dequant produces (7.12.3), at bitDepth 8 and 10.
+// [-2^(7+bitDepth), 2^(7+bitDepth)-1], the range Dequant produces (7.12.3), at
+// bitDepth 8 and 10.
 // It returns false, having written nothing, when it does not handle the call:
 // a size outside 4..16, a bitDepth other than 8 or 10, a slice shorter than
 // w*h, or a rowShift outside 0..2. Every combination of the three kernels at
