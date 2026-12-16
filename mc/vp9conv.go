@@ -2,6 +2,7 @@ package mc
 
 import (
 	"fmt"
+	"math/bits"
 
 	"github.com/go-videodsp/kernels/internal/bounds"
 )
@@ -134,18 +135,66 @@ func VP9Convolve8Into(dst []byte, ds int, src []byte, off, ss int, scratch *[VP9
 	if subX != 0 {
 		colsBefore, colsAfter = 3, 4
 	}
-	// h-1+4 and w-1+4 wrap negative for a size near the maximum int: refused.
-	if _, _, ok := bounds.Window(len(src), off, ss, rowsBefore, h-1+rowsAfter, colsBefore, w-1+colsAfter); !ok {
-		panic(fmt.Sprintf("mc: VP9 convolve source window around %dx%d does not fit: offset %d stride %d length %d", w, h, off, ss, len(src)))
-	}
-	if _, _, ok := bounds.Window(len(dst), 0, ds, 0, h-1, 0, w-1); !ok {
-		panic(fmt.Sprintf("mc: VP9 convolve destination block %dx%d does not fit: stride %d length %d", w, h, ds, len(dst)))
+	if !vp9IntoFits(len(dst), ds, len(src), off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter) {
+		vp9IntoRefuse(len(dst), ds, len(src), off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter)
 	}
 	if subX == 0 && subY == 0 {
 		vp9FullPel(dst, ds, src, off, ss, w, h, avg)
 		return
 	}
 	vp9ConvInto(dst, ds, src, off, ss, scratch, filter, subX, subY, w, h, avg)
+}
+
+// vp9IntoSmall bounds the operands for which the products of vp9IntoFits cannot
+// wrap an int (2^21 * 2^31 = 2^52, sums of a few of them stay far below 2^63).
+//
+// 64-bit: size 2^21, stride 2^31, length 2^40: a product is below 2^52 and a sum
+// of a length and a product below 2^53. 32-bit: size 2^8, stride 2^18, length
+// 2^28: a product is below 2^26 and the sum below 2^29.
+const (
+	vp9IntoSmallSize   = 1 << (21 - 13*(1-bits.UintSize/64))
+	vp9IntoSmallStride = 1 << (31 - 13*(1-bits.UintSize/64))
+	vp9IntoSmallLen    = 1 << (40 - 12*(1-bits.UintSize/64))
+)
+
+// vp9IntoFits is the one bounds proof of VP9Convolve8Into: the source window
+// (rowsBefore/colsBefore before off, h-1+rowsAfter rows and w-1+colsAfter columns
+// after it) and the destination block w x h of stride ds. It accepts exactly what
+// the two bounds.Window calls of vp9IntoRefuse accept. When every operand is
+// small no product can wrap and plain integer arithmetic decides; anything else
+// (a huge size or stride, a negative value) is handed to bounds.Window, whose
+// arithmetic cannot wrap on any target.
+func vp9IntoFits(dstLen, ds, srcLen, off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter int) bool {
+	if uint(w-1) < vp9IntoSmallSize && uint(h-1) < vp9IntoSmallSize &&
+		uint(ss) < vp9IntoSmallStride && uint(ds) < vp9IntoSmallStride &&
+		uint(off) < uint(srcLen) && uint(srcLen) < vp9IntoSmallLen && dstLen > 0 && uint(dstLen) < vp9IntoSmallLen {
+		// off is a valid index; the products below are below 2^52.
+		if off-rowsBefore*ss-colsBefore < 0 {
+			return false
+		}
+		if off+(h-1+rowsAfter)*ss+w-1+colsAfter >= srcLen {
+			return false
+		}
+		return (h-1)*ds+w-1 < dstLen
+	}
+	return vp9IntoSlow(dstLen, ds, srcLen, off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter)
+}
+
+func vp9IntoSlow(dstLen, ds, srcLen, off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter int) bool {
+	// h-1+4 and w-1+4 wrap negative for a size near the maximum int: refused.
+	if _, _, ok := bounds.Window(srcLen, off, ss, rowsBefore, h-1+rowsAfter, colsBefore, w-1+colsAfter); !ok {
+		return false
+	}
+	_, _, ok := bounds.Window(dstLen, 0, ds, 0, h-1, 0, w-1)
+	return ok
+}
+
+// vp9IntoRefuse panics with the message of the first window that does not fit.
+func vp9IntoRefuse(dstLen, ds, srcLen, off, ss, w, h, rowsBefore, rowsAfter, colsBefore, colsAfter int) {
+	if _, _, ok := bounds.Window(srcLen, off, ss, rowsBefore, h-1+rowsAfter, colsBefore, w-1+colsAfter); !ok {
+		panic(fmt.Sprintf("mc: VP9 convolve source window around %dx%d does not fit: offset %d stride %d length %d", w, h, off, ss, srcLen))
+	}
+	panic(fmt.Sprintf("mc: VP9 convolve destination block %dx%d does not fit: stride %d length %d", w, h, ds, dstLen))
 }
 
 // vp9ConvIntoRef is VP9Convolve8Into's body for a proved footprint on the
