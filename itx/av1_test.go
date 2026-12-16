@@ -126,9 +126,16 @@ func TestAV1Inverse2DRefuses(t *testing.T) {
 		for i := range res {
 			res[i] = 77
 		}
-		if AV1Inverse2D(res[:c.nres], dq[:c.nq], c.lw, c.lh, c.rk, c.ck, c.shift, c.bd) {
-			t.Errorf("%s: handled", c.name)
-		}
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("%s: panicked: %v", c.name, r)
+				}
+			}()
+			if AV1Inverse2D(res[:c.nres], dq[:c.nq], c.lw, c.lh, c.rk, c.ck, c.shift, c.bd) {
+				t.Errorf("%s: handled", c.name)
+			}
+		}()
 		for i := range res {
 			if res[i] != 77 {
 				t.Errorf("%s: wrote res[%d]", c.name, i)
