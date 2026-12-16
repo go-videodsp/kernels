@@ -142,16 +142,7 @@ func VP9Convolve8Into(dst []byte, ds int, src []byte, off, ss int, scratch *[VP9
 		panic(fmt.Sprintf("mc: VP9 convolve destination block %dx%d does not fit: stride %d length %d", w, h, ds, len(dst)))
 	}
 	if subX == 0 && subY == 0 {
-		for y := 0; y < h; y++ {
-			d, s := dst[y*ds:y*ds+w], src[off+y*ss:off+y*ss+w]
-			if !avg {
-				copy(d, s)
-				continue
-			}
-			for x := range d {
-				d[x] = byte((int(d[x]) + int(s[x]) + 1) >> 1)
-			}
-		}
+		vp9FullPel(dst, ds, src, off, ss, w, h, avg)
 		return
 	}
 	vp9ConvInto(dst, ds, src, off, ss, scratch, filter, subX, subY, w, h, avg)
