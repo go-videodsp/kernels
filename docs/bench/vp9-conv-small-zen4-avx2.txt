@@ -1,0 +1,26 @@
+VP9 8-tap small blocks, mc.VP9Convolve8Into vs libvpx v1.17.0 (avx2 via rtcd)
+Ryzen 9 7950X (Zen 4), one core (taskset -c 3), Go 1.27.4 GOEXPERIMENT=simd GOAMD64=v1,
+regular filter, phase 5 (2-D: 5/5), ns per call, medians of 3 interleaved rounds
+(libvpx C bench, then the Go bench, three times). Go "before" is kernels v0.32.0.
+
+shape     Go before   Go after   libvpx avx2
+h  4x4      19.6        13.5        5.6
+h  8x8      28.4        16.2        7.4
+v  4x4      ~20         15.3        7.0
+v  8x8      ~29         22.0        8.8
+hv 4x4      43-46       26.2       19.1
+hv 8x8      59-62       36.3       22.7
+avg h  4x4  20.3        14.0
+avg h  8x8  29.8        16.9
+avg v  4x4  ~20         15.6-17.0
+avg v  8x8  27.6-31.7   23.6
+avg hv 4x4  43-45       26.8
+avg hv 8x8  60-64       37.0
+
+Raw asm kernels (BenchmarkVP9ConvKernel), before -> after:
+H 4x4 8.9 -> 5.3, H 4x11 22.9 -> 11.3, H 8x8 17.0 -> 10.6, H 8x15 30.8 -> 15.3.
+V kernels are unchanged (4x4 8.1, 8x8 13.3).
+
+Remaining gap: about 8 ns of Go-side call cost (VP9Convolve8Into, argument
+passing, ABI0 wrapper) and the unchanged V kernels. Not done: a V kernel that
+produces two rows per iteration.

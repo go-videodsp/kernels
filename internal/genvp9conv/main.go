@@ -282,6 +282,205 @@ func (g *gen) kernel(name string) string {
 	return fmt.Sprintf("// func %s(%s)\n%s\n", name, sig, g.b.Func().String())
 }
 
+// The two-row horizontal body (widths 4 and 8). One YMM holds two rows, one per
+// 128-bit lane, gathered by a byte shuffle per tap pair: a row of w+7 samples
+// is read exactly (an 8-byte load, then an overlapping load that ends on the
+// last sample of the footprint), so sample k sits at byte k for k < 8 and at
+// byte k+1 after, and the four masks of vcm<n> name those bytes. The four pair
+// products of both rows are summed together (the order of the proof), shifted,
+// packed, and each lane is stored to its own row.
+//
+// Registers: Y0..Y3 taps, Y4 the rounding constant, Y5..Y8 the masks, Y9 the
+// rows, Y10..Y13 the products. SI and R12 are the two source rows, DI and
+// DI+R8 the two destination rows.
+
+// hMask returns the byte shuffle of tap pair m for a chunk of n outputs: output
+// x of the pair names the samples x+2m and x+2m+1.
+func hMask(n, m int) [16]byte {
+	var b [16]byte
+	for i := range b {
+		b[i] = 0x80
+	}
+	for i := 0; i < 2*n; i++ {
+		k := i/2 + 2*m + i%2
+		if k >= 8 {
+			k++
+		}
+		b[i] = byte(k)
+	}
+	return b
+}
+
+func (g *gen) h2Body(single bool) {
+	n := g.c.n
+	// Load the rows.
+	row := func(reg int, ptr string) {
+		if n == 4 {
+			g.b.Raw("VMOVQ (%s), X%d", ptr, reg)
+			g.b.Raw("VPINSRD $2, 7(%s), X%d, X%d", ptr, reg, reg)
+		} else {
+			g.b.Raw("VMOVQ (%s), X%d", ptr, reg)
+			g.b.Raw("VMOVQ 7(%s), X14", ptr)
+			g.b.Raw("VPUNPCKLQDQ X14, X%d, X%d", reg, reg)
+		}
+	}
+	row(9, "SI")
+	row(15, "R12")
+	g.b.Raw("VINSERTI128 $1, X15, Y9, Y9")
+	for m := 0; m < 4; m++ {
+		g.b.Raw("VPSHUFB Y%d, Y9, Y%d", 5+m, 10+m)
+		g.b.Raw("VPMADDUBSW Y%d, Y%d, Y%d", m, 10+m, 10+m)
+	}
+	g.combine(10, 11, 12, 13, 13)
+	g.b.Raw("VPACKUSWB Y10, Y10, Y10")
+	if !single {
+		g.b.Raw("VEXTRACTI128 $1, Y10, X11")
+	}
+	for r, reg := range []int{10, 11} {
+		if single && r == 1 {
+			break
+		}
+		d := "(DI)"
+		if r == 1 {
+			d = "(DI)(R8*1)"
+		}
+		if g.avg {
+			if n == 4 {
+				g.b.Raw("VMOVD %s, X14", d)
+			} else {
+				g.b.Raw("VMOVQ %s, X14", d)
+			}
+			g.b.Raw("VPAVGB X14, X%d, X%d", reg, reg)
+		}
+		if n == 4 {
+			g.b.Raw("VMOVD X%d, %s", reg, d)
+		} else {
+			g.b.Raw("VMOVQ X%d, %s", reg, d)
+		}
+	}
+}
+
+// h2Setup broadcasts the taps pointed to by reg into Y0..Y3 and loads the
+// constants.
+func (g *gen) h2Setup(pairsReg string) {
+	for m := 0; m < 4; m++ {
+		g.b.Raw("VPBROADCASTW %d(%s), Y%d", 2*m, pairsReg, m)
+	}
+	g.b.Raw("VMOVDQU vcbias<>(SB), Y4")
+	for m := 0; m < 4; m++ {
+		g.b.Raw("VMOVDQU vcm%d<>+%d(SB), Y%d", g.c.n, 32*m, 5+m)
+	}
+}
+
+// h2Kernel is the standalone horizontal kernel of width 4 or 8: rows two at a
+// time, then a single row when the height is odd.
+func (g *gen) h2Kernel(name string) string {
+	g.c.vec = "Y"
+	g.b = amd64.NewFunc(name, kernelSig, 0)
+	for _, a := range [...]struct{ arg, reg string }{
+		{"dst", "DI"}, {"ds", "R8"}, {"src", "SI"}, {"ss", "DX"},
+		{"pairs", "AX"}, {"h", "R10"},
+	} {
+		g.b.LoadArg(a.arg, a.reg)
+	}
+	g.h2Setup("AX")
+	g.b.Raw("CMPQ R10, $2")
+	g.b.Raw("JB tail")
+	g.b.Label("pair")
+	g.b.Raw("LEAQ (SI)(DX*1), R12")
+	g.h2Body(false)
+	g.b.Raw("LEAQ (SI)(DX*2), SI")
+	g.b.Raw("LEAQ (DI)(R8*2), DI")
+	g.b.Raw("SUBQ $2, R10")
+	g.b.Raw("CMPQ R10, $2")
+	g.b.Raw("JAE pair")
+	g.b.Label("tail")
+	g.b.Raw("TESTQ R10, R10")
+	g.b.Raw("JZ done")
+	g.b.Raw("MOVQ SI, R12")
+	g.h2Body(true)
+	g.b.Label("done")
+	g.b.Raw("VZEROUPPER")
+	g.b.Ret()
+	return fmt.Sprintf("// func %s(%s)\n%s\n", name, sig, g.b.Func().String())
+}
+
+const fusedSig = "dst *byte, ds int, src *byte, ss int, ph, pv *[4]uint16, scratch *byte, h int"
+
+var fusedLayout = amd64.Layout(
+	[]string{"dst", "ds", "src", "ss", "ph", "pv", "scratch", "h"},
+	[]amd64.Type{amd64.Ptr, amd64.Int64, amd64.Ptr, amd64.Int64, amd64.Ptr, amd64.Ptr, amd64.Ptr, amd64.Int64},
+	nil, nil)
+
+func fusedName(avg bool, n int) string {
+	a := ""
+	if avg {
+		a = "Avg"
+	}
+	return fmt.Sprintf("vp9Conv%sHV%d", a, n)
+}
+
+// fusedKernel is the whole 2-D form of width 4 or 8 in one call: the
+// horizontal pass over the h+7 rows (two at a time, the second row clamped to
+// the last row of the window, whose extra result lands in the spare row of the
+// scratch block) into the scratch block with a stride of n, then the vertical
+// pass from the scratch block into dst. Both passes are those of the
+// single-pass kernels; fusing them saves a call and the second setup.
+func (g *gen) fusedKernel(name string) string {
+	g.c.vec = "Y"
+	n := g.c.n
+	g.b = amd64.NewFunc(name, fusedLayout, 0)
+	for _, a := range [...]struct{ arg, reg string }{
+		{"src", "SI"}, {"ss", "DX"}, {"ph", "AX"}, {"scratch", "DI"}, {"h", "R10"},
+	} {
+		g.b.LoadArg(a.arg, a.reg)
+	}
+	avg := g.avg
+	g.avg = false // the horizontal pass never averages
+	g.h2Setup("AX")
+	g.b.Raw("MOVQ DI, R11")     // the scratch block, for the second pass
+	g.b.Raw("MOVQ $%d, R8", n)  // its stride
+	g.b.Raw("LEAQ 6(R10), BX")  // the last row of the window
+	g.b.Raw("IMULQ DX, BX")     //
+	g.b.Raw("ADDQ SI, BX")      //
+	g.b.Raw("LEAQ 8(R10), R13") // h+7 rows, in pairs
+	g.b.Raw("SHRQ $1, R13")     //
+	g.b.Label("hl")
+	g.b.Raw("LEAQ (SI)(DX*1), R12")
+	g.b.Raw("CMPQ R12, BX")
+	g.b.Raw("CMOVQHI BX, R12")
+	g.h2Body(false)
+	g.b.Raw("LEAQ (SI)(DX*2), SI")
+	g.b.Raw("LEAQ (DI)(R8*2), DI")
+	g.b.Raw("DECQ R13")
+	g.b.Raw("JNZ hl")
+	g.avg = avg
+	// The vertical pass, from the scratch block.
+	g.b.LoadArg("pv", "AX")
+	g.b.LoadArg("dst", "DI")
+	g.b.LoadArg("ds", "R8")
+	g.b.Raw("MOVQ R11, SI")
+	g.b.Raw("MOVQ $%d, DX", n)
+	g.b.Raw("LEAQ (DX)(DX*2), R9")
+	for m := 0; m < 4; m++ {
+		g.b.Raw("VPBROADCASTW %d(AX), X%d", 2*m, m)
+	}
+	g.c.vec = "X"
+	g.vertical = true
+	g.b.Label("row")
+	g.b.Raw("MOVQ SI, AX")
+	g.b.Raw("LEAQ (AX)(DX*4), BX")
+	g.vChunk()
+	g.store()
+	g.b.Raw("ADDQ DX, SI")
+	g.b.Raw("ADDQ R8, DI")
+	g.b.Raw("DECQ R10")
+	g.b.Raw("JNZ row")
+	g.b.Raw("VZEROUPPER")
+	g.b.Ret()
+	return fmt.Sprintf("// func %s(%s)\n%s\n", name, fusedSig, g.b.Func().String())
+}
+
 const header = "// Code generated by internal/genvp9conv; DO NOT EDIT.\n\n"
 
 func kernelName(vertical, avg bool, n int) string {
@@ -311,6 +510,23 @@ func generate() (string, string) {
 		fmt.Fprintf(&s, "DATA vcshuf<>+%d(SB)/8, $0x0f070e060d050c04\n", o+8)
 	}
 	s.WriteString("GLOBL vcshuf<>(SB), RODATA|NOPTR, $32\n\n")
+	// The gather masks of the two-row horizontal kernels: four of 32 bytes (the
+	// same 16 in both lanes) for each of the widths 4 and 8.
+	for _, n := range []int{4, 8} {
+		for m := 0; m < 4; m++ {
+			mk := hMask(n, m)
+			for lane := 0; lane < 2; lane++ {
+				for q := 0; q < 2; q++ {
+					var v uint64
+					for i := 0; i < 8; i++ {
+						v |= uint64(mk[8*q+i]) << (8 * i)
+					}
+					fmt.Fprintf(&s, "DATA vcm%d<>+%d(SB)/8, $0x%016x\n", n, 32*m+16*lane+8*q, v)
+				}
+			}
+		}
+		fmt.Fprintf(&s, "GLOBL vcm%d<>(SB), RODATA|NOPTR, $128\n\n", n)
+	}
 
 	t.WriteString(header)
 	t.WriteString("//go:build amd64 && !purego\n\npackage mc\n\n")
@@ -320,9 +536,21 @@ func generate() (string, string) {
 			for _, c := range classes {
 				g.c, g.vertical, g.avg = c, vertical, avg
 				name := kernelName(vertical, avg, c.n)
-				s.WriteString(g.kernel(name))
+				if !vertical && c.n <= 8 {
+					s.WriteString(g.h2Kernel(name))
+				} else {
+					s.WriteString(g.kernel(name))
+				}
 				fmt.Fprintf(&t, "//go:noescape\nfunc %s(%s)\n\n", name, sig)
 			}
+		}
+	}
+	for _, avg := range []bool{false, true} {
+		for _, c := range classes[:2] {
+			g.c, g.vertical, g.avg = c, false, avg
+			name := fusedName(avg, c.n)
+			s.WriteString(g.fusedKernel(name))
+			fmt.Fprintf(&t, "//go:noescape\nfunc %s(%s)\n\n", name, fusedSig)
 		}
 	}
 	// The dispatch table: [avg][vertical][class].
