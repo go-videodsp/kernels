@@ -2,6 +2,7 @@ package mc
 
 import (
 	"fmt"
+	"math/bits"
 
 	"github.com/go-videodsp/kernels/internal/bounds"
 )
@@ -134,18 +135,44 @@ func VP9Convolve8Into(dst []byte, ds int, src []byte, off, ss int, scratch *[VP9
 	if subX != 0 {
 		colsBefore, colsAfter = 3, 4
 	}
-	// h-1+4 and w-1+4 wrap negative for a size near the maximum int: refused.
-	if _, _, ok := bounds.Window(len(src), off, ss, rowsBefore, h-1+rowsAfter, colsBefore, w-1+colsAfter); !ok {
-		panic(fmt.Sprintf("mc: VP9 convolve source window around %dx%d does not fit: offset %d stride %d length %d", w, h, off, ss, len(src)))
-	}
-	if _, _, ok := bounds.Window(len(dst), 0, ds, 0, h-1, 0, w-1); !ok {
-		panic(fmt.Sprintf("mc: VP9 convolve destination block %dx%d does not fit: stride %d length %d", w, h, ds, len(dst)))
+	if bits.UintSize == 64 && uint64(w|h) < 1<<16 && uint64(ss) < 1<<30 && uint64(ds) < 1<<30 && uint64(off) < 1<<40 {
+		// Every product below is under 2^47 and cannot wrap: the proof by
+		// plain arithmetic (this is the path of every real block).
+		if off-rowsBefore*ss-colsBefore < 0 || off+(h-1+rowsAfter)*ss+(w-1+colsAfter) >= len(src) {
+			vp9ConvSrcPanic(len(src), off, ss, w, h)
+		}
+		if (h-1)*ds+w > len(dst) {
+			vp9ConvDstPanic(len(dst), ds, w, h)
+		}
+	} else {
+		// h-1+4 and w-1+4 wrap negative for a size near the maximum int: refused.
+		if _, _, ok := bounds.Window(len(src), off, ss, rowsBefore, h-1+rowsAfter, colsBefore, w-1+colsAfter); !ok {
+			vp9ConvSrcPanic(len(src), off, ss, w, h)
+		}
+		if _, _, ok := bounds.Window(len(dst), 0, ds, 0, h-1, 0, w-1); !ok {
+			vp9ConvDstPanic(len(dst), ds, w, h)
+		}
 	}
 	if subX == 0 && subY == 0 {
 		vp9FullPel(dst, ds, src, off, ss, w, h, avg)
 		return
 	}
-	vp9ConvInto(dst, ds, src, off, ss, scratch, filter, subX, subY, w, h, avg)
+	// The footprint is proved, so &dst[0] and &src[off] exist; the fast path takes
+	// the two addresses (a short argument list: this call is on the path of every
+	// block) and leaves the scalar reference to this function.
+	if !vp9ConvFast(&dst[0], ds, &src[off], ss, scratch, filter, subX, subY, w, h, avg) {
+		vp9ConvIntoRef(dst, ds, src, off, ss, scratch, filter, subX, subY, w, h, avg)
+	}
+}
+
+//go:noinline
+func vp9ConvSrcPanic(n, off, ss, w, h int) {
+	panic(fmt.Sprintf("mc: VP9 convolve source window around %dx%d does not fit: offset %d stride %d length %d", w, h, off, ss, n))
+}
+
+//go:noinline
+func vp9ConvDstPanic(n, ds, w, h int) {
+	panic(fmt.Sprintf("mc: VP9 convolve destination block %dx%d does not fit: stride %d length %d", w, h, ds, n))
 }
 
 // vp9ConvIntoRef is VP9Convolve8Into's body for a proved footprint on the

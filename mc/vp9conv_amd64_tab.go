@@ -52,6 +52,18 @@ func vp9ConvAvgV16(dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h 
 //go:noescape
 func vp9ConvAvgV32(dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int)
 
+//go:noescape
+func vp9ConvHV4(dst *byte, ds int, src *byte, ss int, ph, pv *[4]uint16, scratch *byte, h int)
+
+//go:noescape
+func vp9ConvHV8(dst *byte, ds int, src *byte, ss int, ph, pv *[4]uint16, scratch *byte, h int)
+
+//go:noescape
+func vp9ConvAvgHV4(dst *byte, ds int, src *byte, ss int, ph, pv *[4]uint16, scratch *byte, h int)
+
+//go:noescape
+func vp9ConvAvgHV8(dst *byte, ds int, src *byte, ss int, ph, pv *[4]uint16, scratch *byte, h int)
+
 // vp9ConvDispatch calls the kernel of index avg*8 + vertical*4 + class.
 func vp9ConvDispatch(i int, dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int) {
 	switch i {
