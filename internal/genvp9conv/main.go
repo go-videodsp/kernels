@@ -45,6 +45,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/go-asmgen/asmgen/amd64"
 )
 
 // class is a width class: the vector, the bytes of a chunk and the load that
@@ -63,17 +65,34 @@ var classes = []class{
 	{32, "Y", "VMOVDQU", true},
 }
 
+// gen writes one kernel at a time through the asmgen amd64 Builder b.
 type gen struct {
-	b        strings.Builder
+	b        *amd64.Builder
 	c        class
 	vertical bool
 	avg      bool
 }
 
-func (g *gen) f(format string, a ...any) { fmt.Fprintf(&g.b, "\t"+format+"\n", a...) }
-func (g *gen) label(l string)            { fmt.Fprintf(&g.b, "%s:\n", l) }
+// r is vector register i at the width of the class.
+func (g *gen) r(i int) amd64.VReg {
+	if g.c.vec == "X" {
+		return amd64.XReg(i)
+	}
+	return amd64.YReg(i)
+}
 
-func (g *gen) r(i int) string { return fmt.Sprintf("%s%d", g.c.vec, i) }
+// ld loads one row of a chunk (VMOVD, VMOVQ or VMOVDQU, as the class says)
+// into register i.
+func (g *gen) ld(i int, mem string) {
+	switch g.c.n {
+	case 4:
+		g.b.VMOVD(amd64.XReg(i), mem)
+	case 8:
+		g.b.VMOVQ(amd64.XReg(i), mem)
+	default:
+		g.b.VMOVDQU(g.r(i), mem)
+	}
+}
 
 // hAddr is the operand of the byte at offset off of the row of the current
 // chunk (horizontal kernels).
@@ -106,13 +125,13 @@ func (g *gen) dstAddr() string {
 // (pair 2) and d (pair 3) into the shifted result in a, in the order the proof
 // of the Go side assumes. Registers t1 and t2 are scratch; X4/Y4 holds 64.
 func (g *gen) combine(a, b, c, d, t int) {
-	g.f("VPADDSW %s, %s, %s", g.r(d), g.r(a), g.r(a))
-	g.f("VPMINSW %s, %s, %s", g.r(c), g.r(b), g.r(t))
-	g.f("VPMAXSW %s, %s, %s", g.r(c), g.r(b), g.r(b))
-	g.f("VPADDSW %s, %s, %s", g.r(t), g.r(a), g.r(a))
-	g.f("VPADDSW %s, %s, %s", g.r(4), g.r(a), g.r(a))
-	g.f("VPADDSW %s, %s, %s", g.r(b), g.r(a), g.r(a))
-	g.f("VPSRAW $7, %s, %s", g.r(a), g.r(a))
+	g.b.VPADDSW(g.r(a), g.r(a), g.r(d))
+	g.b.VPMINSW(g.r(t), g.r(b), g.r(c))
+	g.b.VPMAXSW(g.r(b), g.r(b), g.r(c))
+	g.b.VPADDSW(g.r(a), g.r(a), g.r(t))
+	g.b.VPADDSW(g.r(a), g.r(a), g.r(4))
+	g.b.VPADDSW(g.r(a), g.r(a), g.r(b))
+	g.b.VPSRAW(g.r(a), g.r(a), 7)
 }
 
 // hChunk filters one chunk of one row. The even outputs are summed in
@@ -124,29 +143,29 @@ func (g *gen) hChunk() {
 		regs := map[int]int{0: base, 1: base + 1, 2: base + 2, 3: base + 3}
 		for _, m := range order {
 			reg := regs[m]
-			g.f("%s %s, %s", g.c.load, g.hAddr(2*m+par), g.r(reg))
-			g.f("VPMADDUBSW %s, %s, %s", g.r(m), g.r(reg), g.r(reg))
+			g.ld(reg, g.hAddr(2*m+par))
+			g.b.VPMADDUBSW(g.r(reg), g.r(reg), g.r(m))
 		}
 		g.combine(base, base+1, base+2, base+3, base+3)
 	}
 	// Even words in 6, odd in 10: pack side by side, then interleave.
-	g.f("VPACKUSWB %s, %s, %s", g.r(10), g.r(6), g.r(6))
-	g.f("VPSHUFB %s, %s, %s", g.r(5), g.r(6), g.r(6))
+	g.b.VPACKUSWB(g.r(6), g.r(6), g.r(10))
+	g.b.VPSHUFB(g.r(6), g.r(6), g.r(5))
 }
 
 // pairV loads rows 2m and 2m+1 and writes the products of the interleaved low
 // half to lo and, when hi >= 0, of the high half to hi. Registers 10 and 11
 // are scratch.
 func (g *gen) pairV(m, lo, hi int) {
-	g.f("%s %s, %s", g.c.load, g.vAddr(2*m), g.r(10))
-	g.f("%s %s, %s", g.c.load, g.vAddr(2*m+1), g.r(11))
-	g.f("VPUNPCKLBW %s, %s, %s", g.r(11), g.r(10), g.r(lo))
+	g.ld(10, g.vAddr(2*m))
+	g.ld(11, g.vAddr(2*m+1))
+	g.b.VPUNPCKLBW(g.r(lo), g.r(10), g.r(11))
 	if hi >= 0 {
-		g.f("VPUNPCKHBW %s, %s, %s", g.r(11), g.r(10), g.r(hi))
+		g.b.VPUNPCKHBW(g.r(hi), g.r(10), g.r(11))
 	}
-	g.f("VPMADDUBSW %s, %s, %s", g.r(m), g.r(lo), g.r(lo))
+	g.b.VPMADDUBSW(g.r(lo), g.r(lo), g.r(m))
 	if hi >= 0 {
-		g.f("VPMADDUBSW %s, %s, %s", g.r(m), g.r(hi), g.r(hi))
+		g.b.VPMADDUBSW(g.r(hi), g.r(hi), g.r(m))
 	}
 }
 
@@ -158,28 +177,28 @@ func (g *gen) vChunk() {
 		g.pairV(1, 7, -1)
 		g.pairV(2, 8, -1)
 		g.combine(6, 7, 8, 9, 9)
-		g.f("VPACKUSWB %s, %s, %s", g.r(6), g.r(6), g.r(6))
+		g.b.VPACKUSWB(g.r(6), g.r(6), g.r(6))
 		return
 	}
 	g.pairV(0, 6, 14)
 	g.pairV(3, 12, 13)
-	g.f("VPADDSW %s, %s, %s", g.r(12), g.r(6), g.r(6))
-	g.f("VPADDSW %s, %s, %s", g.r(13), g.r(14), g.r(14))
+	g.b.VPADDSW(g.r(6), g.r(6), g.r(12))
+	g.b.VPADDSW(g.r(14), g.r(14), g.r(13))
 	g.pairV(1, 7, 15)
 	g.pairV(2, 8, 13)
-	g.f("VPMINSW %s, %s, %s", g.r(8), g.r(7), g.r(9))
-	g.f("VPMAXSW %s, %s, %s", g.r(8), g.r(7), g.r(7))
-	g.f("VPMINSW %s, %s, %s", g.r(13), g.r(15), g.r(12))
-	g.f("VPMAXSW %s, %s, %s", g.r(13), g.r(15), g.r(15))
-	g.f("VPADDSW %s, %s, %s", g.r(9), g.r(6), g.r(6))
-	g.f("VPADDSW %s, %s, %s", g.r(12), g.r(14), g.r(14))
-	g.f("VPADDSW %s, %s, %s", g.r(4), g.r(6), g.r(6))
-	g.f("VPADDSW %s, %s, %s", g.r(4), g.r(14), g.r(14))
-	g.f("VPADDSW %s, %s, %s", g.r(7), g.r(6), g.r(6))
-	g.f("VPADDSW %s, %s, %s", g.r(15), g.r(14), g.r(14))
-	g.f("VPSRAW $7, %s, %s", g.r(6), g.r(6))
-	g.f("VPSRAW $7, %s, %s", g.r(14), g.r(14))
-	g.f("VPACKUSWB %s, %s, %s", g.r(14), g.r(6), g.r(6))
+	g.b.VPMINSW(g.r(9), g.r(7), g.r(8))
+	g.b.VPMAXSW(g.r(7), g.r(7), g.r(8))
+	g.b.VPMINSW(g.r(12), g.r(15), g.r(13))
+	g.b.VPMAXSW(g.r(15), g.r(15), g.r(13))
+	g.b.VPADDSW(g.r(6), g.r(6), g.r(9))
+	g.b.VPADDSW(g.r(14), g.r(14), g.r(12))
+	g.b.VPADDSW(g.r(6), g.r(6), g.r(4))
+	g.b.VPADDSW(g.r(14), g.r(14), g.r(4))
+	g.b.VPADDSW(g.r(6), g.r(6), g.r(7))
+	g.b.VPADDSW(g.r(14), g.r(14), g.r(15))
+	g.b.VPSRAW(g.r(6), g.r(6), 7)
+	g.b.VPSRAW(g.r(14), g.r(14), 7)
+	g.b.VPACKUSWB(g.r(6), g.r(6), g.r(14))
 }
 
 // store writes register 6, averaged with the destination for the _avg forms.
@@ -187,78 +206,80 @@ func (g *gen) store() {
 	d := g.dstAddr()
 	if g.avg {
 		if g.c.n >= 16 {
-			g.f("VPAVGB %s, %s, %s", d, g.r(6), g.r(6))
+			g.b.VPAVGBMem(g.r(6), g.r(6), d)
 		} else {
-			g.f("%s %s, X14", g.c.load, d)
-			g.f("VPAVGB X14, X6, X6")
+			g.ld(14, d)
+			g.b.VPAVGB(amd64.X6, amd64.X6, amd64.X14)
 		}
 	}
 	switch g.c.n {
 	case 4:
-		g.f("VMOVD X6, %s", d)
+		g.b.VMOVDStore(d, amd64.X6)
 	case 8:
-		g.f("VMOVQ X6, %s", d)
+		g.b.VMOVQStore(d, amd64.X6)
 	default:
-		g.f("VMOVDQU %s, %s", g.r(6), d)
+		g.b.VMOVDQUStore(d, g.r(6))
 	}
 }
 
 const sig = "dst *byte, ds int, src *byte, ss int, pairs *[4]uint16, w, h int"
 
+// kernelSig is the ABI0 layout of sig: $0-56.
+var kernelSig = amd64.Layout(
+	[]string{"dst", "ds", "src", "ss", "pairs", "w", "h"},
+	[]amd64.Type{amd64.Ptr, amd64.Int64, amd64.Ptr, amd64.Int64, amd64.Ptr, amd64.Int64, amd64.Int64},
+	nil, nil)
+
 func (g *gen) kernel(name string) string {
-	g.b.Reset()
-	fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig)
-	fmt.Fprintf(&g.b, "TEXT ·%s(SB), NOSPLIT, $0-56\n", name)
-	g.f("MOVQ dst+0(FP), DI")
-	g.f("MOVQ ds+8(FP), R8")
-	g.f("MOVQ src+16(FP), SI")
-	g.f("MOVQ ss+24(FP), DX")
-	g.f("MOVQ pairs+32(FP), AX")
-	g.f("MOVQ w+40(FP), CX")
-	g.f("MOVQ h+48(FP), R10")
+	g.b = amd64.NewFunc(name, kernelSig, 0)
+	for _, a := range [...]struct{ arg, reg string }{
+		{"dst", "DI"}, {"ds", "R8"}, {"src", "SI"}, {"ss", "DX"},
+		{"pairs", "AX"}, {"w", "CX"}, {"h", "R10"},
+	} {
+		g.b.LoadArg(a.arg, a.reg)
+	}
 	for m := 0; m < 4; m++ {
 		if m == 0 {
-			g.f("VPBROADCASTW (AX), %s", g.r(0))
+			g.b.VPBROADCASTW(g.r(0), "(AX)")
 		} else {
-			g.f("VPBROADCASTW %d(AX), %s", 2*m, g.r(m))
+			g.b.VPBROADCASTW(g.r(m), fmt.Sprintf("%d(AX)", 2*m))
 		}
 	}
-	g.f("VMOVDQU vcbias<>(SB), %s", g.r(4))
+	g.b.VMOVDQU(g.r(4), "vcbias<>(SB)")
 	if !g.vertical {
-		g.f("VMOVDQU vcshuf<>(SB), %s", g.r(5))
+		g.b.VMOVDQU(g.r(5), "vcshuf<>(SB)")
 	} else {
-		g.f("LEAQ (DX)(DX*2), R9")
+		g.b.Raw("LEAQ (DX)(DX*2), R9")
 	}
-	g.label("row")
+	g.b.Label("row")
 	if g.c.loop {
-		g.f("XORQ R11, R11")
-		g.label("chunk")
+		g.b.Raw("XORQ R11, R11")
+		g.b.Label("chunk")
 	}
 	if g.vertical {
 		if g.c.loop {
-			g.f("LEAQ (SI)(R11*1), AX")
+			g.b.Raw("LEAQ (SI)(R11*1), AX")
 		} else {
-			g.f("MOVQ SI, AX")
+			g.b.Raw("MOVQ SI, AX")
 		}
-		g.f("LEAQ (AX)(DX*4), BX")
+		g.b.Raw("LEAQ (AX)(DX*4), BX")
 		g.vChunk()
 	} else {
 		g.hChunk()
 	}
 	g.store()
 	if g.c.loop {
-		g.f("ADDQ $%d, R11", g.c.n)
-		g.f("CMPQ R11, CX")
-		g.f("JB chunk")
+		g.b.Raw("ADDQ $%d, R11", g.c.n)
+		g.b.Raw("CMPQ R11, CX")
+		g.b.Raw("JB chunk")
 	}
-	g.f("ADDQ DX, SI")
-	g.f("ADDQ R8, DI")
-	g.f("DECQ R10")
-	g.f("JNZ row")
-	g.f("VZEROUPPER")
-	g.f("RET")
-	g.b.WriteString("\n")
-	return g.b.String()
+	g.b.Raw("ADDQ DX, SI")
+	g.b.Raw("ADDQ R8, DI")
+	g.b.Raw("DECQ R10")
+	g.b.Raw("JNZ row")
+	g.b.Raw("VZEROUPPER")
+	g.b.Ret()
+	return fmt.Sprintf("// func %s(%s)\n%s\n", name, sig, g.b.Func().String())
 }
 
 const header = "// Code generated by internal/genvp9conv; DO NOT EDIT.\n\n"
