@@ -2,6 +2,7 @@ package mc
 
 import (
 	"fmt"
+	"math/bits"
 
 	"github.com/go-videodsp/kernels/internal/bounds"
 )
@@ -134,7 +135,7 @@ func VP9Convolve8Into(dst []byte, ds int, src []byte, off, ss int, scratch *[VP9
 	if subX != 0 {
 		colsBefore, colsAfter = 3, 4
 	}
-	if uint(w|h) < 1<<16 && uint(ss) < 1<<30 && uint(ds) < 1<<30 && uint(off) < 1<<40 {
+	if bits.UintSize == 64 && uint64(w|h) < 1<<16 && uint64(ss) < 1<<30 && uint64(ds) < 1<<30 && uint64(off) < 1<<40 {
 		// Every product below is under 2^47 and cannot wrap: the proof by
 		// plain arithmetic (this is the path of every real block).
 		if off-rowsBefore*ss-colsBefore < 0 || off+(h-1+rowsAfter)*ss+(w-1+colsAfter) >= len(src) {
