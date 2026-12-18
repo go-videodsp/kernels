@@ -19,11 +19,24 @@ package itx
 // tx = 0; every ADST type exists for k = n with n = 8 or 16), or a slice is too
 // short for the block, or stride is smaller than n.
 func VP9InverseAdd(coef []int16, dst []byte, stride, n, k, tx int) bool {
-	if !vp9Have() || n < 8 || n > 32 || k < 1 || k > n || stride < n {
+	return vp9Entry(vp9Have(), vp9asm, coef, dst, stride, n, k, tx)
+}
+
+// vp9Entry is VP9InverseAdd with the CPU test and the kernel dispatch passed
+// in, so that a test can drive both on any build.
+func vp9Entry(have bool, run func(n, k, tx int, input *int16, dst *byte, stride int) bool, coef []int16, dst []byte, stride, n, k, tx int) bool {
+	if !have || !vp9Fits(len(coef), len(dst), stride, n, k) {
 		return false
 	}
-	if len(coef) < (k-1)*n+k || len(dst) < n || (len(dst)-n)/(n-1) < stride {
+	return run(n, k, tx, &coef[0], &dst[0], stride)
+}
+
+// vp9Fits reports whether a block of size n with k x k coefficients and the
+// given stride lies inside slices of the given lengths: coefficients up to the
+// last of row k-1, and destination bytes up to the last of row n-1.
+func vp9Fits(lenCoef, lenDst, stride, n, k int) bool {
+	if n < 8 || n > 32 || k < 1 || k > n || stride < n {
 		return false
 	}
-	return vp9asm(n, k, tx, &coef[0], &dst[0], stride)
+	return lenCoef >= (k-1)*n+k && lenDst >= n && (lenDst-n)/(n-1) >= stride
 }

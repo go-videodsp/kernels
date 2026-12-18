@@ -142,6 +142,62 @@ func TestVP9InverseAddRefuses(t *testing.T) {
 	}
 }
 
+// The bounds proof, on every build: each condition is exercised on both sides
+// of its boundary.
+func TestVP9Fits(t *testing.T) {
+	for _, c := range []struct {
+		lc, ld, stride, n, k int
+		want                 bool
+	}{
+		{64, 64, 8, 8, 8, true},
+		{64, 63, 8, 8, 8, false},     // one byte short
+		{63, 64, 8, 8, 8, false},     // one coefficient short
+		{4*8 + 4, 64, 8, 8, 4, true}, // (k-1)*n+k = 28
+		{27, 64, 8, 8, 4, false},
+		{28, 64, 8, 8, 4, true},
+		{64, 7*9 + 8, 9, 8, 8, true},
+		{64, 7*9 + 7, 9, 8, 8, false},
+		{64, 64, 7, 8, 8, false},       // stride < n
+		{64, 64, 8, 7, 4, false},       // n < 8
+		{1089, 1089, 33, 33, 8, false}, // n > 32
+		{1024, 1024, 32, 32, 32, true},
+		{1024, 1024, 32, 32, 33, false}, // k > n
+		{64, 64, 8, 8, 0, false},        // k < 1
+		{64, 8, 8, 8, 8, false},         // dst of one row only
+	} {
+		if got := vp9Fits(c.lc, c.ld, c.stride, c.n, c.k); got != c.want {
+			t.Errorf("vp9Fits(%d,%d,%d,%d,%d) = %v, want %v", c.lc, c.ld, c.stride, c.n, c.k, got, c.want)
+		}
+	}
+}
+
+// The entry runs the kernel only on a CPU that has them and for a block that
+// fits, and hands it the first coefficient, the first byte and the arguments.
+func TestVP9Entry(t *testing.T) {
+	coef := make([]int16, 64)
+	dst := make([]byte, 64)
+	calls := 0
+	var gotIn *int16
+	var gotDst *byte
+	run := func(n, k, tx int, input *int16, d *byte, stride int) bool {
+		calls++
+		gotIn, gotDst = input, d
+		return n == 8 && k == 8 && tx == 2 && stride == 8
+	}
+	if vp9Entry(false, run, coef, dst, 8, 8, 8, 2) || calls != 0 {
+		t.Fatal("ran without the CPU feature")
+	}
+	if vp9Entry(true, run, coef, dst[:63], 8, 8, 8, 2) || calls != 0 {
+		t.Fatal("ran on a short destination")
+	}
+	if !vp9Entry(true, run, coef, dst, 8, 8, 8, 2) || calls != 1 || gotIn != &coef[0] || gotDst != &dst[0] {
+		t.Fatal("did not run with the right arguments")
+	}
+	if vp9Entry(true, run, coef, dst, 8, 8, 8, 1) || calls != 2 {
+		t.Fatal("did not return the kernel's refusal")
+	}
+}
+
 func FuzzVP9InverseAdd(f *testing.F) {
 	f.Add([]byte{1, 2, 3, 4, 5, 6, 7, 8}, uint8(0), uint8(8), uint8(0))
 	f.Add([]byte{0xff, 0x7f, 0, 0x80}, uint8(1), uint8(16), uint8(3))
