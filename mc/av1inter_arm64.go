@@ -17,6 +17,8 @@ func av1VN8(dst *int32, inter *int16, w, h int, taps *[8]int16, rnd, shift int)
 // av1NEON gates the kernels; a test clears it to reach the scalar path.
 var av1NEON = true
 
+func av1FastWidth(w int) bool { return av1NEON && (w == 4 || w > 0 && w%8 == 0) }
+
 // av1Fast runs the two passes with NEON for the width 4 and the multiples of
 // 8; it reports false, having written nothing, for any other width. The
 // footprint was proved by the caller.

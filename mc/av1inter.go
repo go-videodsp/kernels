@@ -48,6 +48,14 @@ func AV1Inter(dst []int32, w, h int, src []uint16, ss int, fh, fv *[8]int16, rou
 	av1InterRef(dst, w, h, src, ss, fh, fv, round0, round1)
 }
 
+// AV1InterFast reports whether AV1Inter runs blocks of width w with a SIMD
+// kernel on this CPU (AVX2: 4, 8 and the multiples of 16; NEON: 4 and the
+// multiples of 8). A caller that needs the portable path for the other widths,
+// say to avoid the scratch, asks here instead of copying the list. The kernels
+// still fall back to the scalar loops for a filter whose first pass could leave
+// sixteen bits; the answer is about the width and the CPU only.
+func AV1InterFast(w int) bool { return av1FastWidth(w) }
+
 func av1InterCheck(dstLen, w, h, srcLen, ss, scratchLen int, round0, round1 uint, bitDepth int) {
 	if w < 1 || h < 1 || w > av1MaxBlock || h > av1MaxBlock {
 		panic(fmt.Sprintf("mc: AV1 inter block %dx%d out of range 1..%d", w, h, av1MaxBlock))
