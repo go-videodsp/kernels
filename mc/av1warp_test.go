@@ -2,6 +2,7 @@ package mc
 
 import (
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -205,6 +206,35 @@ func TestAV1WarpRouting(t *testing.T) {
 	if NewAV1WarpFilters(&[193][8]int16{{20000, 20000}}).fits16(8, 7) {
 		t.Error("a heavy table fits")
 	}
+	// The kernel is taken exactly when the CPU has it and the table fits, and
+	// writes straight into dst for whole blocks only.
+	var calls, direct int
+	av1WarpHook = func(d bool) {
+		calls++
+		if d {
+			direct++
+		}
+	}
+	defer func() { av1WarpHook = nil }()
+	src := make([]uint16, 14*15+15)
+	dst := make([]int32, 64)
+	run := func(fl *AV1WarpFilters, nc, nr, bd int, r0 uint) {
+		calls, direct = 0, 0
+		AV1WarpBlock(dst, 8, nc, nr, src, 15, fl, 0, 0, 0, 0, 0, 0, r0, 11, bd)
+	}
+	heavy := NewAV1WarpFilters(&[193][8]int16{{20000, 20000}})
+	run(f, 8, 8, 8, 3)
+	if av1WarpSIMD() != (calls == 1 && direct == 1) || (!av1WarpSIMD() && calls != 0) {
+		t.Errorf("whole block: calls=%d direct=%d simd=%v", calls, direct, av1WarpSIMD())
+	}
+	run(f, 5, 3, 8, 3)
+	if av1WarpSIMD() != (calls == 1) || direct != 0 {
+		t.Errorf("partial block: calls=%d direct=%d simd=%v", calls, direct, av1WarpSIMD())
+	}
+	run(heavy, 8, 8, 8, 3)
+	if calls != 0 {
+		t.Error("a heavy table reached the kernel")
+	}
 }
 
 func TestAV1WarpWithoutKernels(t *testing.T) {
@@ -222,6 +252,7 @@ func TestAV1WarpRefusals(t *testing.T) {
 		"nr9":     func() { AV1WarpBlock(dst, 8, 8, 9, src, 15, f, 0, 0, 0, 0, 0, 0, 3, 11, 8) },
 		"ds<nc":   func() { AV1WarpBlock(dst, 7, 8, 8, src, 15, f, 0, 0, 0, 0, 0, 0, 3, 11, 8) },
 		"dst":     func() { AV1WarpBlock(dst[:63], 8, 8, 8, src, 15, f, 0, 0, 0, 0, 0, 0, 3, 11, 8) },
+		"dstPart": func() { AV1WarpBlock(dst[:20], 8, 5, 3, src, 15, f, 0, 0, 0, 0, 0, 0, 3, 11, 8) },
 		"src":     func() { AV1WarpBlock(dst, 8, 8, 8, src[:len(src)-1], 15, f, 0, 0, 0, 0, 0, 0, 3, 11, 8) },
 		"ss":      func() { AV1WarpBlock(dst, 8, 8, 8, src, 14, f, 0, 0, 0, 0, 0, 0, 3, 11, 8) },
 		"bd13":    func() { AV1WarpBlock(dst, 8, 8, 8, src, 15, f, 0, 0, 0, 0, 0, 0, 3, 11, 13) },
@@ -232,11 +263,20 @@ func TestAV1WarpRefusals(t *testing.T) {
 		"betaNeg": func() { AV1WarpBlock(dst, 8, 8, 8, src, 15, f, 0, 0, 0, -(1 << 30), 0, 0, 3, 11, 8) },
 		"delta":   func() { AV1WarpBlock(dst, 8, 8, 8, src, 15, f, 0, 0, 0, 0, 0, 100000, 3, 11, 8) },
 	}
+	// Each refusal is asserted by its own message, so a guard cannot be
+	// held by the one after it.
+	want := map[string]string{
+		"nc0": "block outside", "nr9": "block outside", "ds<nc": "stride", "dst": "dst too short",
+		"dstPart": "dst too short", "src": "src too short", "ss": "stride", "bd13": "bit depth",
+		"r031": "bit depth", "offsHi": "outside the table", "offsLo": "outside the table",
+		"alpha": "shear parameter", "betaNeg": "shear parameter", "delta": "outside the table",
+	}
 	for name, fn := range cases {
 		func() {
 			defer func() {
-				if recover() == nil {
-					t.Errorf("%s: no panic", name)
+				msg, _ := recover().(string)
+				if !strings.Contains(msg, want[name]) {
+					t.Errorf("%s: panic %q, want one about %q", name, msg, want[name])
 				}
 			}()
 			fn()

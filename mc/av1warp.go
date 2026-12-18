@@ -32,6 +32,10 @@ func NewAV1WarpFilters(t *[193][8]int16) *AV1WarpFilters {
 
 const av1WarpLimit = 1 << 24 // bound on the shear parameters
 
+// av1WarpHook is set by tests only; it is told, once per kernel call, whether
+// the kernel wrote straight into dst (a whole 8 by 8 block) or through a temp.
+var av1WarpHook func(direct bool)
+
 // AV1WarpBlock computes the nr rows of nc columns (each 1..8) of one 8x8
 // section of the block warp process of the AV1 specification (7.11.3.5), into
 // dst (row stride ds, in int32 units).
@@ -76,10 +80,10 @@ func AV1WarpBlock(dst []int32, ds, nc, nr int, src []uint16, ss int, f *AV1WarpF
 	// The first pass must fit sixteen bits for the kernels.
 	if f.fits16(bitDepth, round0) && av1WarpSIMD() {
 		var scr [288]int16
+		if av1WarpHook != nil {
+			av1WarpHook(nc == 8 && nr == 8)
+		}
 		if nc == 8 && nr == 8 {
-			if len(dst) < 7*ds+8 {
-				panic("mc: AV1WarpBlock: dst too short")
-			}
 			av1WarpKernel(&dst[0], ds, &src[0], ss, &f.taps[0][0], sx4, sy4, alpha, beta, gamma, delta,
 				rnd0, int(round0), rnd1, int(round1), &scr[0])
 			return
