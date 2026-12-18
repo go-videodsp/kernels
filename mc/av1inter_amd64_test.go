@@ -14,6 +14,11 @@ func disableAV1Kernels() func() {
 
 func av1KernelsActive() bool { return av1AVX2 }
 
+func TestAV1WarpWithoutKernels(t *testing.T) {
+	defer disableAV1Kernels()()
+	TestAV1WarpMatchesOracle(t)
+}
+
 // Without AVX2 the dispatcher must take the scalar path, on hosts that have
 // AVX2 too.
 func TestAV1InterWithoutAVX2(t *testing.T) {

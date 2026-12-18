@@ -237,11 +237,6 @@ func TestAV1WarpRouting(t *testing.T) {
 	}
 }
 
-func TestAV1WarpWithoutKernels(t *testing.T) {
-	defer disableAV1Kernels()()
-	TestAV1WarpMatchesOracle(t)
-}
-
 func TestAV1WarpRefusals(t *testing.T) {
 	r := rand.New(rand.NewSource(9))
 	f := NewAV1WarpFilters(warpTable(r))
@@ -323,9 +318,8 @@ func BenchmarkAV1Warp(b *testing.B) {
 		}
 	})
 	b.Run("scalar", func(b *testing.B) {
-		defer disableAV1Kernels()()
 		for i := 0; i < b.N; i++ {
-			AV1WarpBlock(dst, 8, 8, 8, src, 32, f, 100, 200, 30, -20, 25, 10, 3, 11, 8)
+			av1WarpRef(dst, 8, 8, 8, src, 32, f, 100, 200, 30, -20, 25, 10, 3, 11)
 		}
 	})
 }

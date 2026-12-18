@@ -14,6 +14,11 @@ func disableAV1Kernels() func() {
 
 func av1KernelsActive() bool { return av1NEON }
 
+func TestAV1WarpWithoutKernels(t *testing.T) {
+	defer disableAV1Kernels()()
+	TestAV1WarpMatchesOracle(t)
+}
+
 func TestAV1InterWithoutNEON(t *testing.T) {
 	defer disableAV1Kernels()()
 	if av1Fast(make([]int32, 16), 4, 4, make([]uint16, 200), 20, &[8]int16{}, &[8]int16{}, 3, 11, make([]int16, 100)) {
