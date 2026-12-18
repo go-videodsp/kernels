@@ -62,7 +62,7 @@ func shear(r *rand.Rand) (s4, a, b int) {
 		s4 = r.Intn(1<<16) - 1<<15
 		a = r.Intn(2*3000) - 3000
 		b = r.Intn(2*3000) - 3000
-		if av1WarpOffsOK(s4, a, b) {
+		if av1WarpOffsOK(s4, a, b, -7, 7) {
 			return
 		}
 	}
@@ -119,6 +119,53 @@ func TestAV1WarpMatchesOracle(t *testing.T) {
 		}
 		warpCase(t, r, tab, f, bd, r0, r1, 15+r.Intn(20), nc+r.Intn(5), nc, nr)
 	}
+}
+
+// The whole range the specification allows a decoder to hand over, 4|alpha| +
+// 7|beta| < 1<<16 and 4|gamma| + 4|delta| < 1<<16 with the low parts of the
+// positions anywhere in 0..65535, is accepted (the second pass is bounded by
+// four rows, not seven) and equals the oracle, extremes included.
+func TestAV1WarpSpecRange(t *testing.T) {
+	r := rand.New(rand.NewSource(10))
+	tab := warpTable(r)
+	f := NewAV1WarpFilters(tab)
+	type sh struct{ s4, a, b, g, d int }
+	cases := []sh{
+		{0, 0, 0, 0, 16379}, {65535, 0, 0, 0, 16379}, {0, 0, 0, 0, -16379}, {65535, 0, 0, 0, -16379},
+		{0, 0, 0, 16379, 0}, {65535, 16379, 0, 0, 0}, {0, 0, 9363, 0, 0}, {65535, 0, -9363, 0, 0},
+		{0, 0, 0, 8189, 8189}, {65535, 0, 0, -8189, -8189}, {65535, 0, 0, -8189, 8189},
+	}
+	for len(cases) < 400 {
+		c := sh{r.Intn(1 << 16), r.Intn(2*16379+1) - 16379, r.Intn(2*9363+1) - 9363, r.Intn(2*16379+1) - 16379, r.Intn(2*16379+1) - 16379}
+		if 4*abs(c.a)+7*abs(c.b) < 1<<16 && 4*abs(c.g)+4*abs(c.d) < 1<<16 {
+			cases = append(cases, c)
+		}
+	}
+	for _, c := range cases {
+		for _, bd := range []int{8, 12} {
+			src := make([]uint16, 14*15+15)
+			for i := range src {
+				src[i] = uint16(r.Intn(1 << bd))
+			}
+			dst := make([]int32, 64)
+			AV1WarpBlock(dst, 8, 8, 8, src, 15, f, c.s4, c.s4, c.a, c.b, c.g, c.d, 3, 11, bd)
+			want := warpOracle(tab, func(x, y int) int { return int(src[(y+7)*15+x+7]) }, c.s4, c.s4, c.a, c.b, c.g, c.d, 3, 11)
+			for i := 0; i < 8; i++ {
+				for j := 0; j < 8; j++ {
+					if int(dst[i*8+j]) != want[i][j] {
+						t.Fatalf("%+v bd=%d (%d,%d): got %d want %d", c, bd, i, j, dst[i*8+j], want[i][j])
+					}
+				}
+			}
+		}
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // Large rounding shifts and a 12-bit plane with a heavy table take the scalar

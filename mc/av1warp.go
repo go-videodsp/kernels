@@ -69,7 +69,7 @@ func AV1WarpBlock(dst []int32, ds, nc, nr int, src []uint16, ss int, f *AV1WarpF
 			panic("mc: AV1WarpBlock: shear parameter")
 		}
 	}
-	if !av1WarpOffsOK(sx4, alpha, beta) || !av1WarpOffsOK(sy4, gamma, delta) {
+	if !av1WarpOffsOK(sx4, alpha, beta, -7, 7) || !av1WarpOffsOK(sy4, gamma, delta, -4, 3) {
 		panic("mc: AV1WarpBlock: filter index outside the table")
 	}
 	rnd0, rnd1 := int(1)<<round0>>1, int(1)<<round1>>1
@@ -104,11 +104,12 @@ func (f *AV1WarpFilters) fits16(bitDepth int, round0 uint) bool {
 
 // av1WarpOffsOK proves that every filter row index of one pass is in the
 // table: the index is linear in the two loop variables, so the extremes are
-// at the corners of i2 in -4..3 and i1 in -7..7 (-4..3 for the second pass,
-// which the first range covers).
-func av1WarpOffsOK(s4, a, b int) bool {
+// at the corners of i2 in -4..3 and i1 in lo..hi (-7..7 for the first pass,
+// -4..3 for the second: the shear bound of the specification, 4|gamma| +
+// 4|delta| < 1<<16, only holds on that range).
+func av1WarpOffsOK(s4, a, b int, lo, hi int64) bool {
 	for _, i2 := range [...]int64{-4, 3} {
-		for _, i1 := range [...]int64{-7, 7} {
+		for _, i1 := range [...]int64{lo, hi} {
 			s := int64(s4) + int64(a)*i2 + int64(b)*i1
 			if o := (s+512)>>10 + 64; o < 0 || o > 192 {
 				return false
