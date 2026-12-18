@@ -475,8 +475,6 @@ func trace(d *Dag, name string, n int, in []*Node) []*Node {
 	tr.arrs["output"] = make([]Val, n)
 	for tr.p < len(tr.t) {
 		switch s := tr.peek(); {
-		case s == ";":
-			tr.p++
 		case s == "if":
 			tr.p = skipIf(tr.t, tr.p)
 		case typeNames[s]:
@@ -548,8 +546,6 @@ func goRef(name, goName string) string {
 	fmt.Fprintf(&b, "func %s(input, output []int64) {\n", goName)
 	for i := 0; i < len(t); {
 		switch s := t[i]; {
-		case s == ";":
-			i++
 		case s == "if":
 			i = skipIf(t, i)
 		case typeNames[s]:
