@@ -1,0 +1,22 @@
+VP9 inverse transform + add to the destination, AVX2, AMD Ryzen 9 7950X (Zen 4),
+taskset -c 3, Go 1.27.5 GOEXPERIMENT=simd, load ~0.1, 2026-12-18.
+Command: go test ./itx -run XXX -bench VP9InverseAdd -count=2 (best of two shown).
+libvpx v1.17.0 (SSE2/SSSE3/AVX2 dispatch, gcc -O3, same synthetic coefficients,
+gav-vpx-measure/itxbench) for the same call. "k" is the number of non-zero
+top-left rows/columns (the eob tier of libvpx: _12, _34, _38, _135 ...).
+
+case                libvpx ns   kernels ns   ratio (<1 = faster)
+idct8x8_64  (k8)       26.3        27.6         1.05
+idct8x8_12  (k4)       11.7        23.2         2.0
+idct16x16_256 (k16)    68.8        67.0         0.97
+idct16x16_38 (k8)      84.9        62.3         0.73
+idct16x16_10 (k4)      49.0        46.3         0.94
+idct32x32_1024 (k32)  287.7       558.6         1.94
+idct32x32_135 (k16)   205.3       250.6         1.22
+idct32x32_34  (k8)    217.4       195.9         0.90
+iht8x8_64   t1/t2/t3  31.5/31.6/36.8   33.7/34.6/42.3   1.07/1.09/1.15
+iht16x16_256 t1/t2/t3 133/132/158      80.7/82.1/96.4   0.61/0.62/0.61
+
+Reference, the previous Go code (go-avkit/vpx archsimd.Int32x4, same machine):
+idct8x8_64 39.0, idct16x16_256 214, idct32x32_1024 2527, iht8x8 146,
+iht16x16 613 ns.
