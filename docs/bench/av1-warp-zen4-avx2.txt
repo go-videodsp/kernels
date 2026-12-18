@@ -1,0 +1,13 @@
+AV1 warp block (7.11.3.5), one 8x8 block, 8-bit, mc.AV1WarpBlock.
+AMD Ryzen 9 7950X, linux/amd64, Go 1.27.4, taskset -c 13, -count=10.
+1-min load 4.0 at the start (above the 2 target: the ratio is stable to
+0.3 %, the absolute times are indicative).
+
+goos: linux
+goarch: amd64
+pkg: github.com/go-videodsp/kernels/mc
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkAV1Warp/kernel   10 runs   113.3 to 113.8 ns/op   0 B/op   0 allocs/op
+BenchmarkAV1Warp/scalar   10 runs   1550 to 1554 ns/op     0 B/op   0 allocs/op
+
+kernel is 13.7 times the scalar specification loops.

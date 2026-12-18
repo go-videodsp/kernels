@@ -2,11 +2,7 @@
 
 package mc
 
-import (
-	"unsafe"
-
-	"github.com/go-videodsp/kernels/cpu"
-)
+import "github.com/go-videodsp/kernels/cpu"
 
 // av1AVX2 gates the kernels; a test clears it to reach the scalar path.
 var av1AVX2 = cpu.HasAVX2
@@ -28,6 +24,8 @@ func av1VX8(dst *int32, inter *int16, w, h int, taps *[8]int16, rnd, shift int)
 
 //go:noescape
 func av1VY16(dst *int32, inter *int16, w, h int, taps *[8]int16, rnd, shift int)
+
+func av1FastWidth(w int) bool { return av1AVX2 && (w == 4 || w == 8 || w > 0 && w%16 == 0) }
 
 // av1Fast runs the two passes with AVX2 for the widths 4, 8 and the multiples
 // of 16; it reports false, having written nothing, for any other width or
@@ -56,7 +54,7 @@ func av1Fast(dst []int32, w, h int, src []uint16, ss int, fh, fv *[8]int16, roun
 	default:
 		av1HY16(inter, &src[0], ss, h+7, w, fh, rnd0, int(round0))
 	}
-	d := (*int32)(unsafe.Pointer(&dst[0]))
+	d := &dst[0]
 	switch vp {
 	case 0:
 		av1VX4(d, inter, w, h, fv, rnd1, int(round1))

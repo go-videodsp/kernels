@@ -34,7 +34,7 @@ func FuzzAV1Inter(f *testing.F) {
 		}
 		w, h := 1+int(wIn)%av1MaxBlock, 1+int(hIn)%40
 		bd := 8 + 2*(int(bdIn)%3)
-		r0, r1 := uint(r0In)%8, uint(r1In)%16
+		r0, r1 := uint(r0In)%31, uint(r1In)%31 // the whole contract, 0..30
 		ss := w + 7 + int(extra)%9
 		n := (h+6)*ss + w + 7
 		src := make([]uint16, n)
