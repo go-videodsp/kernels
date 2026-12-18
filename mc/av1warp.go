@@ -59,10 +59,11 @@ func AV1WarpBlock(dst []int32, ds, nc, nr int, src []uint16, ss int, f *AV1WarpF
 	if ds < nc || ds > 1<<30 || ss < 15 || ss > 1<<30 {
 		panic("mc: AV1WarpBlock: stride")
 	}
-	if len(dst) < (nr-1)*ds+nc {
+	// int64: on a 32-bit int the sums would wrap with strides up to 1<<30.
+	if int64(len(dst)) < int64(nr-1)*int64(ds)+int64(nc) {
 		panic("mc: AV1WarpBlock: dst too short")
 	}
-	if len(src) < 14*ss+15 {
+	if int64(len(src)) < 14*int64(ss)+15 {
 		panic("mc: AV1WarpBlock: src too short")
 	}
 	if bitDepth < 1 || bitDepth > 12 || round0 > 30 || round1 > 30 {
