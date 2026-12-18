@@ -80,13 +80,16 @@ func AV1WarpBlock(dst []int32, ds, nc, nr int, src []uint16, ss int, f *AV1WarpF
 	// The first pass must fit sixteen bits for the kernels.
 	if f.fits16(bitDepth, round0) && av1WarpSIMD() {
 		var scr [288]int16
-		if av1WarpHook != nil {
-			av1WarpHook(nc == 8 && nr == 8)
-		}
 		if nc == 8 && nr == 8 {
+			if av1WarpHook != nil {
+				av1WarpHook(true)
+			}
 			av1WarpKernel(&dst[0], ds, &src[0], ss, &f.taps[0][0], sx4, sy4, alpha, beta, gamma, delta,
 				rnd0, int(round0), rnd1, int(round1), &scr[0])
 			return
+		}
+		if av1WarpHook != nil {
+			av1WarpHook(false)
 		}
 		var out [64]int32
 		av1WarpKernel(&out[0], 8, &src[0], ss, &f.taps[0][0], sx4, sy4, alpha, beta, gamma, delta,
