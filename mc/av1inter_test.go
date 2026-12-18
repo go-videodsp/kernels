@@ -171,6 +171,101 @@ func TestAV1InterFallbackForWideTaps(t *testing.T) {
 	}
 }
 
+// Both sides of the proof in AV1Inter: with AV1-shaped taps the kernel runs
+// (av1Fast reports it and the result is the oracle's); with the wide taps the
+// kernel alone would not give the oracle's result, so only the proof keeps it
+// out.
+func TestAV1InterProofGuardsKernel(t *testing.T) {
+	if !av1KernelsActive() {
+		t.Skip("no kernels on this machine")
+	}
+	r := rand.New(rand.NewSource(11))
+	wide := [8]int16{3000, -2000, 3000, -2000, 3000, -2000, 3000, -2000}
+	narrow := [8]int16{-4, 12, -24, 40, 100, -30, 10, -4}
+	w, h := 16, 6
+	pl := av1RandPlane(r, w+30, 30, 10)
+	src := pl.pix
+	for _, tc := range []struct {
+		name string
+		taps *[8]int16
+		fits bool
+	}{{"narrow", &narrow, true}, {"wide", &wide, false}} {
+		if av1Fits16(tc.taps, 3, 10) != tc.fits {
+			t.Fatalf("%s: proof = %v", tc.name, !tc.fits)
+		}
+		viaKernel := make([]int32, w*h)
+		if !av1Fast(viaKernel, w, h, src, pl.stride, tc.taps, tc.taps, 3, 11, make([]int16, AV1InterScratchLen(w, h))) {
+			t.Fatalf("%s: the kernel declined w=%d", tc.name, w)
+		}
+		want := av1Oracle(pl, 3, 3, w, h, tc.taps, tc.taps, 3, 11)
+		same := true
+		for i := range want {
+			same = same && viaKernel[i] == want[i]
+		}
+		if same != tc.fits {
+			t.Fatalf("%s: kernel equals oracle = %v, want %v", tc.name, same, tc.fits)
+		}
+	}
+}
+
+// AV1Inter hands AV1-shaped taps to the kernels: samples outside the stated bit
+// depth (a contract violation whose result is unspecified but deterministic)
+// leave sixteen bits in the kernel and not in the scalar loops, so the two
+// disagree exactly when the kernel ran.
+func TestAV1InterDispatchesToKernel(t *testing.T) {
+	if !av1KernelsActive() {
+		t.Skip("no kernels on this machine")
+	}
+	taps := [8]int16{-4, 12, -24, 40, 100, -30, 10, -4}
+	w, h := 16, 4
+	src := make([]uint16, (h+7)*(w+7))
+	for i := range src {
+		src[i] = 65535
+	}
+	got := make([]int32, w*h)
+	AV1Inter(got, w, h, src, w+7, &taps, &taps, 3, 11, 8, make([]int16, AV1InterScratchLen(w, h)))
+	ref := make([]int32, w*h)
+	av1InterRef(ref, w, h, src, w+7, &taps, &taps, 3, 11)
+	same := true
+	for i := range ref {
+		same = same && got[i] == ref[i]
+	}
+	if same {
+		t.Fatal("AV1Inter did not run the kernel for AV1-shaped taps")
+	}
+}
+
+// The kernels take the widths 4, 8 and 16 and decline the ones between,
+// writing nothing.
+func TestAV1FastWidths(t *testing.T) {
+	if !av1KernelsActive() {
+		t.Skip("no kernels on this machine")
+	}
+	narrow := [8]int16{-4, 12, -24, 40, 100, -30, 10, -4}
+	for _, tc := range []struct {
+		w    int
+		take bool
+	}{{4, true}, {8, true}, {16, true}, {1, false}, {2, false}, {5, false}, {6, false}, {12, false}} {
+		h := 4
+		src := make([]uint16, (h+7)*(tc.w+7))
+		dst := make([]int32, tc.w*h)
+		for i := range dst {
+			dst[i] = -7
+		}
+		got := av1Fast(dst, tc.w, h, src, tc.w+7, &narrow, &narrow, 3, 11, make([]int16, AV1InterScratchLen(tc.w, h)))
+		if got != tc.take {
+			t.Fatalf("w=%d: av1Fast = %v, want %v", tc.w, got, tc.take)
+		}
+		if !tc.take {
+			for i, v := range dst {
+				if v != -7 {
+					t.Fatalf("w=%d: declined call wrote dst[%d]=%d", tc.w, i, v)
+				}
+			}
+		}
+	}
+}
+
 // The proof accepts the sharpest AV1-shaped filters (sum of magnitudes up to
 // 240) at every bit depth with its InterRound0 (3, or 5 at 12 bits).
 func TestAV1Fits16Shapes(t *testing.T) {
