@@ -1,10 +1,6 @@
 package lf
 
-import (
-	"fmt"
-
-	"github.com/go-videodsp/kernels/internal/bounds"
-)
+import "fmt"
 
 //go:generate go run ../internal/genvp9lf ..
 
@@ -71,23 +67,42 @@ func VP9LpfV16Dual(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Edge(pix, off, stride, true, vp9L16, t, t)
 }
 
-// vp9Check is the bounds proof (internal/bounds.Window: no product can wrap on
-// any target).
+// vp9Check is the bounds proof: no call to internal/bounds, the cold path is
+// out of line.
 func vp9Check(pix []byte, off, stride int, vertical bool, level vp9Level) {
-	if stride < 16 {
-		panic(fmt.Sprintf("lf: stride %d is smaller than the 16 lines of an edge", stride))
-	}
 	before, after := 4, 3
 	if level == vp9L16 {
 		before, after = 8, 7
 	}
-	var ok bool
+	if !vp9Fits(len(pix), off, stride, vertical, before, after) {
+		vp9Refuse(len(pix), off, stride, vertical)
+	}
+}
+
+// vp9Fits reports whether the footprint of an edge (sixteen lines; before and
+// after samples around the edge) lies inside a slice of n bytes. It agrees with
+// bounds.Window (TestVP9FitsAgreesWithWindow) and, like it, cannot wrap on any
+// target: the stride is compared with n before any product is taken, and the
+// products are taken in int64 (at most 15 * n, and n is len of a slice, below
+// 2^48).
+func vp9Fits(n, off, stride int, vertical bool, before, after int) bool {
+	if stride < 16 || stride > n || off < 0 || off >= n {
+		return false
+	}
+	o, s, nn := int64(off), int64(stride), int64(n)
 	if vertical {
-		_, _, ok = bounds.Window(len(pix), off, stride, 0, 15, before, after)
-	} else {
-		_, _, ok = bounds.Window(len(pix), off, stride, before, after, 0, 15)
+		return o >= int64(before) && o+int64(after)+15*s < nn
 	}
-	if !ok {
-		panic(fmt.Sprintf("lf: VP9 edge footprint does not fit: offset %d stride %d vertical %v length %d", off, stride, vertical, len(pix)))
+	return o >= int64(before)*s && o+int64(after)*s+15 < nn
+}
+
+// vp9Refuse panics with the reason an edge was refused. It is kept out of line
+// so the check above stays inlinable.
+//
+//go:noinline
+func vp9Refuse(n, off, stride int, vertical bool) {
+	if stride < 16 {
+		panic(fmt.Sprintf("lf: stride %d is smaller than the 16 lines of an edge", stride))
 	}
+	panic(fmt.Sprintf("lf: VP9 edge footprint does not fit: offset %d stride %d vertical %v length %d", off, stride, vertical, n))
 }

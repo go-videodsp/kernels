@@ -20,10 +20,8 @@ func vp9Edge(pix []byte, off, stride int, vertical bool, level vp9Level, t0, t1 
 		vp9RefEdge(pix, off, stride, vertical, level, 16, t0, t1)
 		return
 	}
-	vp9EdgeAVX2(&pix[off], stride, vertical, level, t0, t1)
-}
-
-func vp9EdgeAVX2(p *byte, stride int, vertical bool, level vp9Level, t0, t1 vp9Thr) {
+	// One call level below the entry point: the dispatch is part of vp9Edge.
+	p := &pix[off]
 	b0, l0, h0 := int(t0.blimit), int(t0.limit), int(t0.thresh)
 	b1, l1, h1 := int(t1.blimit), int(t1.limit), int(t1.thresh)
 	switch {
