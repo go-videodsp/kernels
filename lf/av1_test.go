@@ -1,6 +1,7 @@
 package lf
 
 import (
+	"math"
 	"math/rand"
 	"strings"
 	"testing"
@@ -328,7 +329,7 @@ func TestAV1EdgeRefusals(t *testing.T) {
 		{"right", func() { AV1Edge(pix, len(pix)-1, 64, true, 16, false, 4, 1, 1, 0, 8) }},
 		{"last column", func() { AV1Edge(pix[:len(pix)-3*64-5], len(pix)-3*64-6, 64, true, 16, false, 4, 1, 1, 0, 8) }},
 		{"lines past the end", func() { AV1Edge(pix, len(pix)-10, 64, true, 4, false, 8, 1, 1, 0, 8) }},
-		{"huge stride", func() { AV1Edge(pix, 2000, 1<<62, false, 16, false, 4, 1, 1, 0, 8) }},
+		{"huge stride", func() { AV1Edge(pix, 2000, math.MaxInt, false, 16, false, 4, 1, 1, 0, 8) }},
 		{"negative stride", func() { AV1Edge(pix, 2000, -64, false, 4, false, 4, 1, 1, 0, 8) }},
 		{"small stride", func() { AV1Edge(pix, 2000, 3, false, 4, false, 4, 1, 1, 0, 8) }},
 		{"small vertical stride", func() { AV1Edge(pix, 2000, 5, true, 8, false, 4, 1, 1, 0, 8) }},
