@@ -23,16 +23,22 @@ func windowFits(n, off, stride, before, after int, vertical bool) bool {
 }
 
 func TestVP9FitsAgreesWithWindow(t *testing.T) {
-	vals := []int{math.MinInt, math.MinInt + 1, -1 << 40, -4096, -17, -16, -1, 0, 1, 3, 4, 7, 8, 9,
-		15, 16, 17, 31, 32, 33, 63, 64, 100, 255, 256, 257, 1000, 4095, 4096, 65536, 1 << 20, 1 << 31, 1<<31 + 1,
-		1 << 32, 1 << 40, 1<<47 - 1, 1 << 47, math.MaxInt - 1, math.MaxInt}
+	wide := []int64{math.MinInt64, math.MinInt64 + 1, math.MinInt32, math.MinInt32 + 1, -1 << 40, -4096, -17, -16, -1, 0, 1, 3, 4, 7, 8, 9,
+		15, 16, 17, 31, 32, 33, 63, 64, 100, 255, 256, 257, 1000, 4095, 4096, 65536, 1 << 20,
+		math.MaxInt32 - 1, math.MaxInt32, 1 << 32, 1 << 40, 1<<47 - 1, 1 << 47, math.MaxInt64 - 1, math.MaxInt64}
+	var vals []int
+	for _, v := range wide {
+		if int64(int(v)) == v { // the values this target's int can hold
+			vals = append(vals, int(v))
+		}
+	}
 	for _, lv := range [][2]int{{4, 3}, {8, 7}} {
 		for _, vertical := range []bool{false, true} {
 			for _, n := range vals {
 				// n is len(pix): a real slice, below the 2^48 bytes of any
 				// address space. off and stride are the hostile arguments and
 				// take every value.
-				if n < 0 || n > 1<<47 {
+				if n < 0 || int64(n) > 1<<47 {
 					continue
 				}
 				for _, off := range vals {
