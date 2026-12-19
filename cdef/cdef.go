@@ -3,6 +3,7 @@
 // 4x4 or 8x8 block: NEON on arm64, AVX2 on amd64 and the portable Go
 // reference elsewhere and with the purego tag. All three give identical
 // output, which the tests compare with a literal transcription of the clause.
+// Direction is the direction search of clause 7.15.2 for one 8x8 block.
 package cdef
 
 import (
