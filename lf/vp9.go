@@ -67,6 +67,46 @@ func VP9LpfV16Dual(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Edge(pix, off, stride, true, vp9L16, t, t)
 }
 
+// The single entries filter eight lines, the vpx_lpf_{horizontal,vertical}_{4,8,16}
+// of libvpx: pix[off] is q0 of the first line, the footprint is eight lines of
+// the same taps, and the same panics apply (stride < 16 included).
+
+// VP9LpfH4 is vpx_lpf_horizontal_4: filter4 on the eight columns starting at pix[off].
+func VP9LpfH4(pix []byte, off, stride int, blimit, limit, thresh uint8) {
+	vp9Check8(pix, off, stride, false, vp9L4)
+	vp9Edge8(pix, off, stride, false, vp9L4, vp9Thr{blimit, limit, thresh})
+}
+
+// VP9LpfV4 is vpx_lpf_vertical_4: filter4 on the eight rows starting at pix[off].
+func VP9LpfV4(pix []byte, off, stride int, blimit, limit, thresh uint8) {
+	vp9Check8(pix, off, stride, true, vp9L4)
+	vp9Edge8(pix, off, stride, true, vp9L4, vp9Thr{blimit, limit, thresh})
+}
+
+// VP9LpfH8 is vpx_lpf_horizontal_8 on eight columns.
+func VP9LpfH8(pix []byte, off, stride int, blimit, limit, thresh uint8) {
+	vp9Check8(pix, off, stride, false, vp9L8)
+	vp9Edge8(pix, off, stride, false, vp9L8, vp9Thr{blimit, limit, thresh})
+}
+
+// VP9LpfV8 is vpx_lpf_vertical_8 on eight rows.
+func VP9LpfV8(pix []byte, off, stride int, blimit, limit, thresh uint8) {
+	vp9Check8(pix, off, stride, true, vp9L8)
+	vp9Edge8(pix, off, stride, true, vp9L8, vp9Thr{blimit, limit, thresh})
+}
+
+// VP9LpfH16 is vpx_lpf_horizontal_16 (the 8-column form) on eight columns.
+func VP9LpfH16(pix []byte, off, stride int, blimit, limit, thresh uint8) {
+	vp9Check8(pix, off, stride, false, vp9L16)
+	vp9Edge8(pix, off, stride, false, vp9L16, vp9Thr{blimit, limit, thresh})
+}
+
+// VP9LpfV16 is vpx_lpf_vertical_16 on eight rows.
+func VP9LpfV16(pix []byte, off, stride int, blimit, limit, thresh uint8) {
+	vp9Check8(pix, off, stride, true, vp9L16)
+	vp9Edge8(pix, off, stride, true, vp9L16, vp9Thr{blimit, limit, thresh})
+}
+
 // vp9Check is the bounds proof: no call to internal/bounds, the cold path is
 // out of line.
 func vp9Check(pix []byte, off, stride int, vertical bool, level vp9Level) {
@@ -79,21 +119,46 @@ func vp9Check(pix []byte, off, stride int, vertical bool, level vp9Level) {
 	}
 }
 
-// vp9Fits reports whether the footprint of an edge (sixteen lines; before and
-// after samples around the edge) lies inside a slice of n bytes. It agrees with
-// bounds.Window (TestVP9FitsAgreesWithWindow) and, like it, cannot wrap on any
-// target: the stride is compared with n before any product is taken, and the
-// products are taken in int64 (at most 15 * n, and n is len of a slice, below
-// 2^48).
+// vp9Check8 is vp9Check for the eight-line entries.
+func vp9Check8(pix []byte, off, stride int, vertical bool, level vp9Level) {
+	before, after := 4, 3
+	if level == vp9L16 {
+		before, after = 8, 7
+	}
+	if !vp9Fits8(len(pix), off, stride, vertical, before, after) {
+		vp9Refuse(len(pix), off, stride, vertical)
+	}
+}
+
+// vp9Fits reports whether the footprint of an edge of sixteen lines (before and
+// after samples around the edge) lies inside a slice of n bytes.
 func vp9Fits(n, off, stride int, vertical bool, before, after int) bool {
+	return vp9FitsLines(n, off, stride, vertical, before, after, 15)
+}
+
+// vp9Fits8 is vp9Fits for an edge of eight lines.
+func vp9Fits8(n, off, stride int, vertical bool, before, after int) bool {
+	return vp9FitsLines(n, off, stride, vertical, before, after, 7)
+}
+
+// vp9FitsLines reports whether the footprint of an edge of last+1 lines lies
+// inside a slice of n bytes. It agrees with bounds.Window
+// (TestVP9FitsAgreesWithWindow) and, like it, cannot wrap on any target: the
+// stride is compared with n before any product is taken, and the products are
+// taken in int64 (at most 15 * n); the proof holds for n < 2^59, since
+// 16 * n < 2^63, and a slice cannot be longer (n above 2^58 is refused).
+func vp9FitsLines(n, off, stride int, vertical bool, before, after, last int) bool {
+	if int64(n) > 1<<58 {
+		return false
+	}
 	if stride < 16 || stride > n || off < 0 || off >= n {
 		return false
 	}
-	o, s, nn := int64(off), int64(stride), int64(n)
+	o, s, nn, l := int64(off), int64(stride), int64(n), int64(last)
 	if vertical {
-		return o >= int64(before) && o+int64(after)+15*s < nn
+		return o >= int64(before) && o+int64(after)+l*s < nn
 	}
-	return o >= int64(before)*s && o+int64(after)*s+15 < nn
+	return o >= int64(before)*s && o+int64(after)*s+l < nn
 }
 
 // vp9Refuse panics with the reason an edge was refused. It is kept out of line

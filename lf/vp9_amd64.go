@@ -13,6 +13,29 @@ var vp9AVX2 bool
 
 func init() { vp9AVX2 = cpu.HasAVX2 }
 
+func vp9Edge8(pix []byte, off, stride int, vertical bool, level vp9Level, t vp9Thr) {
+	if !vp9AVX2 || t.blimit == 255 {
+		vp9RefEdge(pix, off, stride, vertical, level, 8, t, t)
+		return
+	}
+	p := &pix[off]
+	b, l, h := int(t.blimit), int(t.limit), int(t.thresh)
+	switch {
+	case level == vp9L4 && !vertical:
+		vp9LpfH4x8(p, stride, b, l, h)
+	case level == vp9L4:
+		vp9LpfV4x8(p, stride, b, l, h)
+	case level == vp9L8 && !vertical:
+		vp9LpfH8x8(p, stride, b, l, h)
+	case level == vp9L8:
+		vp9LpfV8x8(p, stride, b, l, h)
+	case !vertical:
+		vp9LpfH16x8(p, stride, b, l, h)
+	default:
+		vp9LpfV16x8(p, stride, b, l, h)
+	}
+}
+
 func vp9Edge(pix []byte, off, stride int, vertical bool, level vp9Level, t0, t1 vp9Thr) {
 	// The saturating sum of the blimit test is exact for blimit below 255 (VP9
 	// never uses more than 193); the reference takes the rest.
