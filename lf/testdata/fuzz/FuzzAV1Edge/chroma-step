@@ -1,0 +1,9 @@
+go test fuzz v1
+[]byte("dddddddeeeeeee")
+uint8(5)
+uint8(1)
+uint8(3)
+uint8(1)
+uint8(60)
+uint8(200)
+uint8(0)
