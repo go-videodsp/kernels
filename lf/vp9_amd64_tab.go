@@ -21,3 +21,21 @@ func vp9LpfH16(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
 
 //go:noescape
 func vp9LpfV16(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
+
+//go:noescape
+func vp9LpfH4x8(pix *byte, stride int, bl, li, th int)
+
+//go:noescape
+func vp9LpfV4x8(pix *byte, stride int, bl, li, th int)
+
+//go:noescape
+func vp9LpfH8x8(pix *byte, stride int, bl, li, th int)
+
+//go:noescape
+func vp9LpfV8x8(pix *byte, stride int, bl, li, th int)
+
+//go:noescape
+func vp9LpfH16x8(pix *byte, stride int, bl, li, th int)
+
+//go:noescape
+func vp9LpfV16x8(pix *byte, stride int, bl, li, th int)

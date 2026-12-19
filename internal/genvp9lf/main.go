@@ -45,14 +45,38 @@ type gen struct {
 	kmin     int // first row: -4 or -8
 	wBase    int // offset of the zero-extended copy of the rows on the stack
 	nlabel   int
+	eight    bool // the single-edge kernels: eight lines, one per low byte lane
 }
 
 func (g *gen) f(format string, a ...any) { fmt.Fprintf(&g.b, "\t"+format+"\n", a...) }
 func (g *gen) label(l string)            { fmt.Fprintf(&g.b, "%s:\n", l) }
 
+// ld loads a row of the lines into X(reg): eight bytes (the upper lanes read
+// zero) for the eight-line kernels, sixteen otherwise.
+func (g *gen) ld(mem string, reg int) {
+	if g.eight {
+		g.f("VMOVQ %s, X%d", mem, reg)
+		return
+	}
+	g.f("VMOVDQU %s, X%d", mem, reg)
+}
+
+// msk moves the byte-lane sign bits of X(src) to dst; the eight-line kernels
+// keep the low eight, the upper lanes hold nothing.
+func (g *gen) msk(src int, dst string) {
+	g.f("VPMOVMSKB X%d, %s", src, dst)
+	if g.eight {
+		g.f("ANDL $255, %s", dst)
+	}
+}
+
 // row is the memory operand of sample row k, p7 = -8 .. p0 = -1, q0 = 0 ..
-// q7 = 7, of the sixteen lines.
+// q7 = 7, of the sixteen (or eight) lines. A scratch row of a vertical kernel
+// holds one qword per line in the eight-line kernels, an xmm in the others.
 func (g *gen) row(k int) string {
+	if g.eight && g.vertical {
+		return fmt.Sprintf("%d(R14)", 8*(k-g.kmin))
+	}
 	if g.vertical {
 		return fmt.Sprintf("%d(R14)", 16*(k-g.kmin))
 	}
@@ -90,7 +114,7 @@ func (g *gen) sra(x, n int) {
 // X14 (limit) and X15 (thresh). It jumps to done when no line passes.
 func (g *gen) masks() {
 	for i := 0; i < 8; i++ {
-		g.f("VMOVDQU %s, X%d", g.row(i-4), i)
+		g.ld(g.row(i-4), i)
 	}
 	// X8 = max of the six neighbour differences; X11 = |p1-p0|, X12 = |q1-q0|.
 	g.absd(8, 0, 1, 9)
@@ -126,7 +150,7 @@ func (g *gen) masks() {
 		g.f("VPSUBUSB lfb01<>(SB), X9, X8")
 		g.f("VPCMPEQB X10, X8, X8") // flat
 	}
-	g.f("VPMOVMSKB X12, AX")
+	g.msk(12, "AX")
 	g.f("TESTL AX, AX")
 	g.f("JZ done")
 }
@@ -137,6 +161,8 @@ func (g *gen) expand(from, to int) {
 	for k := from; k <= to; k++ {
 		if k >= -4 && k <= 3 {
 			g.f("VPMOVZXBW X%d, Y13", k+4)
+		} else if g.eight {
+			g.f("VPMOVZXBW %s, X13", g.row(k)) // eight bytes; the VEX form clears the upper half
 		} else {
 			g.f("VPMOVZXBW %s, Y13", g.row(k))
 		}
@@ -233,7 +259,7 @@ func (g *gen) taps(from, to, r, lo, hi, shift, mask int, cur func(k int) (reg in
 				kk := k - 1 + half
 				reg, load := cur(kk)
 				if load {
-					g.f("VMOVDQU %s, X%d", g.row(kk), reg)
+					g.ld(g.row(kk), reg)
 				}
 				if half == 0 {
 					g.f("VPBLENDVB X%d, X14, X%d, X%d", mask, reg, reg)
@@ -247,7 +273,13 @@ func (g *gen) taps(from, to, r, lo, hi, shift, mask int, cur func(k int) (reg in
 	}
 }
 
-func (g *gen) store(reg, k int) { g.f("VMOVDQU X%d, %s", reg, g.row(k)) }
+func (g *gen) store(reg, k int) {
+	if g.eight {
+		g.f("VMOVQ X%d, %s", reg, g.row(k))
+		return
+	}
+	g.f("VMOVDQU X%d, %s", reg, g.row(k))
+}
 
 // core is the filter proper: the rows are in the scratch or in memory.
 func (g *gen) core() {
@@ -261,7 +293,7 @@ func (g *gen) core() {
 	}
 	// m8 = flat & mask in X8.
 	g.f("VPAND X12, X8, X8")
-	g.f("VPMOVMSKB X8, CX")
+	g.msk(8, "CX")
 	if g.level == 16 {
 		g.f("XORL R12, R12")
 		g.f("TESTL CX, CX")
@@ -269,12 +301,12 @@ func (g *gen) core() {
 		// flat2: |p4..p7 - p0| and |q4..q7 - q0| <= 1, on the m8 lines.
 		g.f("VPXOR X9, X9, X9")
 		for k := -8; k <= -5; k++ {
-			g.f("VMOVDQU %s, X13", g.row(k))
+			g.ld(g.row(k), 13)
 			g.absd(14, 13, 3, 15)
 			g.f("VPMAXUB X14, X9, X9")
 		}
 		for k := 4; k <= 7; k++ {
-			g.f("VMOVDQU %s, X13", g.row(k))
+			g.ld(g.row(k), 13)
 			g.absd(14, 13, 4, 15)
 			g.f("VPMAXUB X14, X9, X9")
 		}
@@ -282,7 +314,7 @@ func (g *gen) core() {
 		g.f("VPXOR X10, X10, X10")
 		g.f("VPCMPEQB X10, X9, X9")
 		g.f("VPAND X8, X9, X9") // flat2 & flat & mask
-		g.f("VPMOVMSKB X9, R12")
+		g.msk(9, "R12")
 		g.label("noflat2")
 	}
 	g.f("TESTL CX, CX")
@@ -417,6 +449,67 @@ func (g *gen) transposeOut(colStart, sc int) {
 	}
 }
 
+// net8 transposes the 8x8 bytes held in the low qwords of X0..X7 (row i =
+// X(i)): the result is X4..X7, the pair of columns (0,1), (2,3), (4,5), (6,7)
+// as two qwords each. X8..X11 are scratch.
+func (g *gen) net8() {
+	for i := 0; i < 4; i++ {
+		g.f("VPUNPCKLBW X%d, X%d, X%d", 2*i+1, 2*i, 8+i)
+	}
+	g.f("VPUNPCKLWD X9, X8, X0")
+	g.f("VPUNPCKHWD X9, X8, X1")
+	g.f("VPUNPCKLWD X11, X10, X2")
+	g.f("VPUNPCKHWD X11, X10, X3")
+	g.f("VPUNPCKLDQ X2, X0, X4")
+	g.f("VPUNPCKHDQ X2, X0, X5")
+	g.f("VPUNPCKLDQ X3, X1, X6")
+	g.f("VPUNPCKHDQ X3, X1, X7")
+}
+
+// rows8 points R8 at the first of eight rows (column colStart of the first
+// line) and R9 four rows below; line k is sub(R8 or R9, k%4).
+func (g *gen) rows8(colStart int) func(k int) string {
+	g.f("LEAQ %d(DI), R8", colStart)
+	g.f("LEAQ (R8)(DX*4), R9")
+	return func(k int) string {
+		base := [2]string{"R8", "R9"}[k/4]
+		return [4]string{"(" + base + ")", "(" + base + ")(DX*1)", "(" + base + ")(DX*2)", "(" + base + ")(R13*1)"}[k%4]
+	}
+}
+
+// transposeIn8 loads eight lines of eight bytes starting at column colStart
+// and stores the eight columns (one qword each, the lines in the bytes) at sc.
+func (g *gen) transposeIn8(colStart, sc int) {
+	line := g.rows8(colStart)
+	for k := 0; k < 8; k++ {
+		g.f("VMOVQ %s, X%d", line(k), k)
+	}
+	g.net8()
+	for m := 0; m < 4; m++ {
+		g.f("VMOVDQU X%d, %d(R14)", 4+m, sc+16*m)
+	}
+}
+
+// transposeOut8 writes the columns at sc back to the eight lines.
+func (g *gen) transposeOut8(colStart, sc int) {
+	line := g.rows8(colStart)
+	for i := 0; i < 8; i++ {
+		g.f("VMOVQ %d(R14), X%d", sc+8*i, i)
+	}
+	g.net8()
+	for m := 0; m < 4; m++ {
+		g.f("VMOVQ X%d, %s", 4+m, line(2*m))
+		g.f("VMOVHPS X%d, %s", 4+m, line(2*m+1))
+	}
+}
+
+// bcast1 builds in X(n) the byte vector of one argument.
+func (g *gen) bcast1(a string, n int) {
+	g.f("MOVQ %s, AX", a)
+	g.f("VMOVD AX, X%d", n)
+	g.f("VPBROADCASTB X%d, X%d", n, n)
+}
+
 // bcast2 builds in X(n) the byte vector [first x8 | second x8] from two
 // arguments.
 func (g *gen) bcast2(a0, a1 string, n int) {
@@ -429,11 +522,14 @@ func (g *gen) bcast2(a0, a1 string, n int) {
 	g.f("VPUNPCKLQDQ X0, X%d, X%d", n, n)
 }
 
-const sig = "pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int"
+const (
+	sig  = "pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int"
+	sig8 = "pix *byte, stride int, bl, li, th int"
+)
 
-func (g *gen) kernel(name string, vertical bool, level int) string {
+func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
 	g.b.Reset()
-	g.vertical, g.level = vertical, level
+	g.vertical, g.level, g.eight = vertical, level, eight
 	g.kmin = -4
 	if level == 16 {
 		g.kmin = -8
@@ -444,16 +540,29 @@ func (g *gen) kernel(name string, vertical bool, level int) string {
 		g.wBase = 256
 		frame = 768
 	}
-	fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig)
-	fmt.Fprintf(&g.b, "TEXT ·%s(SB), 0, $%d-64\n", name, frame)
+	if eight {
+		fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig8)
+		fmt.Fprintf(&g.b, "TEXT ·%s(SB), 0, $%d-40\n", name, frame)
+	} else {
+		fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig)
+		fmt.Fprintf(&g.b, "TEXT ·%s(SB), 0, $%d-64\n", name, frame)
+	}
 	g.f("MOVQ pix+0(FP), DI")
 	g.f("MOVQ stride+8(FP), DX")
 	g.f("MOVQ SP, R14")
 	if vertical {
 		g.f("LEAQ (DX)(DX*2), R13")
-		g.transposeIn(g.kmin, 0)
-		if level == 16 {
-			g.transposeIn(0, 128)
+		switch {
+		case eight:
+			g.transposeIn8(g.kmin, 0)
+			if level == 16 {
+				g.transposeIn8(0, 64)
+			}
+		default:
+			g.transposeIn(g.kmin, 0)
+			if level == 16 {
+				g.transposeIn(0, 128)
+			}
 		}
 	} else {
 		g.f("LEAQ (DX)(DX*2), R9")
@@ -464,14 +573,28 @@ func (g *gen) kernel(name string, vertical bool, level int) string {
 		g.f("MOVQ DI, R8")
 		g.f("SUBQ SI, R8")
 	}
-	g.bcast2("bl0+16(FP)", "bl1+40(FP)", 13)
-	g.bcast2("li0+24(FP)", "li1+48(FP)", 14)
-	g.bcast2("th0+32(FP)", "th1+56(FP)", 15)
+	if eight {
+		g.bcast1("bl+16(FP)", 13)
+		g.bcast1("li+24(FP)", 14)
+		g.bcast1("th+32(FP)", 15)
+	} else {
+		g.bcast2("bl0+16(FP)", "bl1+40(FP)", 13)
+		g.bcast2("li0+24(FP)", "li1+48(FP)", 14)
+		g.bcast2("th0+32(FP)", "th1+56(FP)", 15)
+	}
 	g.core()
 	if vertical {
-		g.transposeOut(g.kmin, 0)
-		if level == 16 {
-			g.transposeOut(0, 128)
+		switch {
+		case eight:
+			g.transposeOut8(g.kmin, 0)
+			if level == 16 {
+				g.transposeOut8(0, 64)
+			}
+		default:
+			g.transposeOut(g.kmin, 0)
+			if level == 16 {
+				g.transposeOut(0, 128)
+			}
 		}
 	}
 	g.label("done")
@@ -515,8 +638,20 @@ func generate() (string, string) {
 				dir = "V"
 			}
 			name := fmt.Sprintf("vp9Lpf%s%d", dir, level)
-			s.WriteString(g.kernel(name, vertical, level))
+			s.WriteString(g.kernel(name, vertical, level, false))
 			fmt.Fprintf(&t, "//go:noescape\nfunc %s(%s)\n\n", name, sig)
+		}
+	}
+	// The single edges: eight lines, one set of thresholds.
+	for _, level := range []int{4, 8, 16} {
+		for _, vertical := range []bool{false, true} {
+			dir := "H"
+			if vertical {
+				dir = "V"
+			}
+			name := fmt.Sprintf("vp9Lpf%s%dx8", dir, level)
+			s.WriteString(g.kernel(name, vertical, level, true))
+			fmt.Fprintf(&t, "//go:noescape\nfunc %s(%s)\n\n", name, sig8)
 		}
 	}
 	return s.String(), strings.TrimRight(t.String(), "\n") + "\n"
