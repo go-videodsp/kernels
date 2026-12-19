@@ -166,16 +166,6 @@ func (e *emitter) xor(d, a, s int) {
 	}
 }
 
-// andn is d = ^a & s.
-func (e *emitter) andn(d, a, s int) {
-	if e.neon {
-		// BIC Vd, Vn, Vm = Vn & ^Vm
-		e.f("WORD $0x%08x // BIC V%d, V%d, V%d", 0x4e601c00|uint32(14+a)<<16|uint32(14+s)<<5|uint32(14+d), 14+d, 14+s, 14+a)
-	} else {
-		e.f("VPANDN %s, %s, %s", e.r(s), e.r(a), e.r(d))
-	}
-}
-
 func (e *emitter) srl(d, a, n int) {
 	if e.neon {
 		e.f("VUSHR $%d, %s, %s", n, e.r(a), e.r(d))
