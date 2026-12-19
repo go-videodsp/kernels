@@ -39,7 +39,9 @@ func TestDirectionAVX2IsTaken(t *testing.T) {
 	var cost [8]int32
 	fast := func() { Direction(src, 0, 8, 8) }
 	portable := func() { directionCostsRef(src, 0, 8, 0, &cost) }
-	if !(bestOf(15, 2000, fast)*2 < bestOf(15, 2000, portable)) {
+	// Rounds of a million calls last tens of milliseconds, well above the
+	// coarsest clock tick of the CI platforms (Windows).
+	if !(bestOf(3, 1000000, fast)*2 < bestOf(3, 1000000, portable)) {
 		t.Fatal("cpu.HasAVX2 is true but Direction is not at least 2x faster than the portable code")
 	}
 }
