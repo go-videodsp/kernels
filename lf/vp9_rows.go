@@ -75,7 +75,7 @@ func VP9LpfVertRow2(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 	}
 	m16 := mask16 & cutoff
 	after := 3
-	if m16 != 0 {
+	if (m16 | mask4Int&cutoff) != 0 { // the inner 4-edge at +4 reads up to +7
 		after = 7
 	}
 	before := vp9RowBefore(m16, (mask8|mask4)&cutoff)

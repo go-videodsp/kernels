@@ -340,6 +340,17 @@ func TestVP9RowsBounds(t *testing.T) {
 		{"vert4", off + 3 + 15*stride + 1, 4, func(p []byte, o int) bool {
 			return VP9LpfVertRow2(p, o, stride, 0, 0, 0x0101, 0, false, &thr, lfl)
 		}, true},
+		// The inner 4-edge alone, without any 16-wide one, still reads 8
+		// columns (up to +7) from its block.
+		{"vert4int", off + 7 + 15*stride + 1, 0, func(p []byte, o int) bool {
+			return VP9LpfVertRow2(p, o, stride, 0, 0, 0, 0x0101, false, &thr, lfl)
+		}, true},
+		{"vert4intlast", off + 7 + 24 + 15*stride + 1, 0, func(p []byte, o int) bool {
+			return VP9LpfVertRow2(p, o, stride, 0, 0, 0, 0x0808, false, &thr, lfl)
+		}, true},
+		{"vert4intnarrow", off + 7 + 7*stride + 1, 0, func(p []byte, o int) bool {
+			return VP9LpfVertRow2(p, o, stride, 0, 0, 0, 0x1, true, &thr, lfl)
+		}, true},
 		{"vertnarrow", off + 3 + 7*stride + 1, 4, func(p []byte, o int) bool {
 			return VP9LpfVertRow2(p, o, stride, 0, 0, 0x1, 0, true, &thr, lfl)
 		}, true},
@@ -374,6 +385,29 @@ func TestVP9RowsBounds(t *testing.T) {
 		if safely(t, c.name+": stride", func() bool { return c.run(bytes.Clone(small), 20) }) {
 			t.Errorf("%s: stride beyond the plane not declined", c.name)
 		}
+	}
+}
+
+// Regression: with only mask4Int set on the last column, the plane the old
+// bound accepted (4 samples short) must be declined, never read past its end.
+func TestVP9RowsInner4Footprint(t *testing.T) {
+	forceRows(t)
+	var thr [64]VP9Thr
+	lfl := make([]uint8, 32)
+	const stride = 64
+	const off = 8*stride + 16
+	// Exact need: the last tap of the last column of the second block row.
+	need := off + 7 + 8*3 + 15*stride + 1
+	old := need - 4
+	p := rowPlane(rand.New(rand.NewSource(9)), old)
+	keep := bytes.Clone(p)
+	if safely(t, "inner4 old size", func() bool {
+		return VP9LpfVertRow2(p, off, stride, 0, 0, 0, 0x0808, false, &thr, lfl)
+	}) {
+		t.Error("the inner 4-edge ran on a plane too short for its last tap")
+	}
+	if !bytes.Equal(p, keep) {
+		t.Error("a declined call wrote")
 	}
 }
 
