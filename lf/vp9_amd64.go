@@ -13,6 +13,11 @@ var vp9AVX2 bool
 
 func init() { vp9AVX2 = cpu.HasAVX2 }
 
+// vp9Accel reports whether the edge entries run a vector kernel (the row
+// entries decline otherwise: the caller's scalar path is faster than the
+// reference here).
+func vp9Accel() bool { return vp9AVX2 }
+
 func vp9Edge8(pix []byte, off, stride int, vertical bool, level vp9Level, t vp9Thr) {
 	if !vp9AVX2 || t.blimit == 255 {
 		vp9RefEdge(pix, off, stride, vertical, level, 8, t, t)
