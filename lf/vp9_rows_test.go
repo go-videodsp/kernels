@@ -177,14 +177,30 @@ func rowLfl(rng *rand.Rand, n int) []uint8 {
 	return l
 }
 
-func TestVP9LpfVertRow2MatchesPerEdge(t *testing.T) {
-	if !vp9Accel() {
-		var thr [64]VP9Thr
-		if VP9LpfVertRow2(make([]byte, 1<<14), 4096, 128, 1, 0, 0, 0, false, &thr, make([]uint8, 32)) {
-			t.Fatal("no accelerated kernel, yet the row entry ran")
-		}
-		return
+// forceRows lets the row entries run on a target with no accelerated kernel
+// (they then use the scalar reference), restoring the seam afterwards.
+func forceRows(t *testing.T) {
+	t.Helper()
+	old := vp9RowsForce
+	vp9RowsForce = true
+	t.Cleanup(func() { vp9RowsForce = old })
+}
+
+func TestVP9RowsNoAccelDeclines(t *testing.T) {
+	if vp9Accel() {
+		t.Skip("accelerated kernel present")
 	}
+	var thr [64]VP9Thr
+	if VP9LpfVertRow2(make([]byte, 1<<14), 4096, 128, 1, 0, 0, 0, false, &thr, make([]uint8, 32)) {
+		t.Fatal("no accelerated kernel, yet the vertical row entry ran")
+	}
+	if VP9LpfHorizRow(make([]byte, 1<<14), 4096, 128, 1, 0, 0, 0, &thr, make([]uint8, 32)) {
+		t.Fatal("no accelerated kernel, yet the horizontal row entry ran")
+	}
+}
+
+func TestVP9LpfVertRow2MatchesPerEdge(t *testing.T) {
+	forceRows(t)
 	rng := rand.New(rand.NewSource(1))
 	const stride = 128
 	for it := 0; it < 3000; it++ {
@@ -211,13 +227,7 @@ func TestVP9LpfVertRow2MatchesPerEdge(t *testing.T) {
 }
 
 func TestVP9LpfHorizRowMatchesPerEdge(t *testing.T) {
-	if !vp9Accel() {
-		var thr [64]VP9Thr
-		if VP9LpfHorizRow(make([]byte, 1<<14), 4096, 128, 1, 0, 0, 0, &thr, make([]uint8, 32)) {
-			t.Fatal("no accelerated kernel, yet the row entry ran")
-		}
-		return
-	}
+	forceRows(t)
 	rng := rand.New(rand.NewSource(2))
 	const stride = 256
 	for it := 0; it < 3000; it++ {
@@ -245,9 +255,7 @@ func TestVP9LpfHorizRowMatchesPerEdge(t *testing.T) {
 // A row whose footprint does not fit, or whose level list is short, is
 // declined without a write.
 func TestVP9RowsDecline(t *testing.T) {
-	if !vp9Accel() {
-		t.Skip("no accelerated kernel: the entries always decline")
-	}
+	forceRows(t)
 	var thr [64]VP9Thr
 	for i := range thr {
 		thr[i] = VP9Thr{40, 10, 1}
@@ -307,9 +315,7 @@ func TestVP9RowsDecline(t *testing.T) {
 // Both sides of every footprint bound: the exact fit is filtered, one sample
 // less (or one before the first tap) is declined with the plane untouched.
 func TestVP9RowsBounds(t *testing.T) {
-	if !vp9Accel() {
-		t.Skip("no accelerated kernel")
-	}
+	forceRows(t)
 	var thr [64]VP9Thr
 	for i := range thr {
 		thr[i] = VP9Thr{40, 10, 1}
@@ -373,9 +379,7 @@ func TestVP9RowsBounds(t *testing.T) {
 
 // With the seam on, the entries decline whatever the host can do.
 func TestVP9RowsSeamOff(t *testing.T) {
-	if !vp9Accel() {
-		t.Skip("no accelerated kernel")
-	}
+	forceRows(t)
 	var thr [64]VP9Thr
 	lfl := make([]uint8, 32)
 	p := make([]byte, 64*40)
@@ -391,9 +395,7 @@ func TestVP9RowsSeamOff(t *testing.T) {
 
 // No mask bit set: nothing to do, and the call says so without a proof.
 func TestVP9RowsEmpty(t *testing.T) {
-	if !vp9Accel() {
-		t.Skip("no accelerated kernel")
-	}
+	forceRows(t)
 	var thr [64]VP9Thr
 	if !VP9LpfVertRow2(nil, 0, 0, 0, 0, 0, 0, false, &thr, nil) || !VP9LpfHorizRow(nil, 0, 0, 0, 0, 0, 0, &thr, nil) {
 		t.Fatal("an empty row was declined")
@@ -403,9 +405,7 @@ func TestVP9RowsEmpty(t *testing.T) {
 func FuzzVP9LpfRows(f *testing.F) {
 	f.Add(int64(1), uint32(0x0101), uint32(0x0202), uint32(0x0404), uint32(0x0808), 130, 5)
 	f.Fuzz(func(t *testing.T, seed int64, m16, m8, m4, m4i uint32, stride, off int) {
-		if !vp9Accel() {
-			t.Skip()
-		}
+		forceRows(t)
 		rng := rand.New(rand.NewSource(seed))
 		a := rowPlane(rng, 8192)
 		thr := rowThrTable(rng)

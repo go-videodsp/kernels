@@ -22,7 +22,12 @@ import "math/bits"
 // accelerated kernel.
 var vp9RowsOff bool
 
-func vp9RowsOK() bool { return vp9Accel() && !vp9RowsOff }
+// vp9RowsForce is a test seam: set, the row entries run on a target with no
+// accelerated kernel too, through the scalar reference, so the loops are
+// exercised (and covered) on every platform.
+var vp9RowsForce bool
+
+func vp9RowsOK() bool { return (vp9Accel() || vp9RowsForce) && !vp9RowsOff }
 
 // VP9Thr is one filter level of libvpx's loop_filter_info_n: mblim (the
 // blimit of the block edges, blim of the inner ones is the same value here),
