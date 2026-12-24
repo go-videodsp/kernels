@@ -4,9 +4,10 @@ package lf
 
 import "github.com/go-videodsp/kernels/cpu"
 
-// The kernels filter sixteen lines: pix points at q0 of the first line, the
-// halves of the lines take their own thresholds (blimit, limit, thresh of the
-// first eight, then of the last eight). They need AVX2; elsewhere the
+// The dual kernels filter sixteen lines: pix points at q0 of the first line,
+// the halves of the lines take their own thresholds (blimit, limit, thresh of
+// the first eight, then of the last eight); the single-edge kernels (the x8
+// ones) filter eight lines with one set. They need AVX2; elsewhere the
 // reference runs.
 
 var vp9AVX2 bool
