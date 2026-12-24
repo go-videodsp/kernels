@@ -27,7 +27,8 @@ jobs:
           fi
 
   # vet on the host and on 386: a 32-bit target catches int overflow and
-  # struct-size assumptions that the 64-bit lanes cannot.
+  # struct-size assumptions that the 64-bit lanes cannot. darwin/arm64 keeps
+  # the module compiling for macOS now that no test lane runs there.
   vet:
     runs-on: ubuntu-latest
     steps:
@@ -38,6 +39,7 @@ jobs:
       - run: go vet ./...
       - run: GOOS=linux GOARCH=386 go vet ./...
       - run: GOOS=linux GOARCH=arm64 go vet ./...
+      - run: GOOS=darwin GOARCH=arm64 go vet ./...
 
   # Build, race-test, seed-corpus fuzz and the coverage gate on amd64 Linux,
   # arm64 Linux and amd64 Windows. arm64 runs natively on GitHub's hosted
