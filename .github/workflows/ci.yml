@@ -122,7 +122,13 @@ jobs:
       - name: install qemu user-mode emulators
         timeout-minutes: 10
         run: sudo apt-get update && sudo apt-get install -y qemu-user qemu-user-binfmt
+      # Emulation runs the suite ~70x slower than native (lf: 8.4 s native,
+      # 523-600 s under qemu-riscv64), so go test's 10-minute default per
+      # package is not a correctness bound here: lf reached it on PR #69.
+      # Every test still runs; a real hang still fails at 30 min per package
+      # and at the step limit.
       - name: Test under qemu (${{ matrix.goarch }})
+        timeout-minutes: 60
         run: |
           base="${{ matrix.qemu }}"
           q=""
@@ -135,7 +141,7 @@ jobs:
             exit 1
           fi
           echo "running ${{ matrix.goarch }} under $q"
-          GOARCH=${{ matrix.goarch }} go test -exec="$q" -count=1 ./...
+          GOARCH=${{ matrix.goarch }} go test -exec="$q" -count=1 -timeout 30m ./...
 
   govulncheck:
     runs-on: ubuntu-latest
