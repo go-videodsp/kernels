@@ -33,14 +33,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/go-asmgen/asmgen/amd64"
 )
 
+// gen writes one kernel at a time through the asmgen amd64 Builder b.
 type gen struct {
-	b strings.Builder
+	b *amd64.Builder
 	w int // 4, 8 or 16
 }
-
-func (g *gen) f(format string, a ...any) { fmt.Fprintf(&g.b, "\t"+format+"\n", a...) }
 
 // rows is how many block rows one iteration handles.
 func (g *gen) rows() int {
@@ -55,22 +56,25 @@ func (g *gen) rows() int {
 // iteration handles, zero-extended to sixteen-bit lanes in Y(n), through
 // scratch registers tmp (a pointer) and X(t).
 func (g *gen) gather(n int, base, stride, tmp string, t int) {
+	row0 := fmt.Sprintf("(%s)", base)
+	row1 := fmt.Sprintf("(%s)(%s*1)", base, stride)
+	x, y, xt := amd64.XReg(n), amd64.YReg(n), amd64.XReg(t)
 	switch g.w {
 	case 16:
-		g.f("VPMOVZXBW (%s), Y%d", base, n)
-		g.f("VPMOVZXBW (%s)(%s*1), Y%d", base, stride, t)
+		g.b.VPMOVZXBWMem(y, row0)
+		g.b.VPMOVZXBWMem(amd64.YReg(t), row1)
 	case 8:
-		g.f("VMOVQ (%s), X%d", base, n)
-		g.f("VPINSRQ $1, (%s)(%s*1), X%d, X%d", base, stride, n, n)
-		g.f("VPMOVZXBW X%d, Y%d", n, n)
+		g.b.VMOVQ(x, row0)
+		g.b.VPINSRQMem(x, x, row1, 1)
+		g.b.VPMOVZXBW(y, x)
 	default:
-		g.f("VMOVD (%s), X%d", base, n)
-		g.f("VPINSRD $1, (%s)(%s*1), X%d, X%d", base, stride, n, n)
-		g.f("LEAQ (%s)(%s*2), %s", base, stride, tmp)
-		g.f("VMOVD (%s), X%d", tmp, t)
-		g.f("VPINSRD $1, (%s)(%s*1), X%d, X%d", tmp, stride, t, t)
-		g.f("VPUNPCKLQDQ X%d, X%d, X%d", t, n, n)
-		g.f("VPMOVZXBW X%d, Y%d", n, n)
+		g.b.VMOVD(x, row0)
+		g.b.VPINSRDMem(x, x, row1, 1)
+		g.b.Raw("LEAQ (%s)(%s*2), %s", base, stride, tmp)
+		g.b.VMOVD(xt, fmt.Sprintf("(%s)", tmp))
+		g.b.VPINSRDMem(xt, xt, fmt.Sprintf("(%s)(%s*1)", tmp, stride), 1)
+		g.b.VPUNPCKLQDQ(x, x, xt)
+		g.b.VPMOVZXBW(y, x)
 	}
 }
 
@@ -78,133 +82,146 @@ func (g *gen) gather(n int, base, stride, tmp string, t int) {
 // to dst (stride DX). Width 16 has the two rows in Y0 and Y1; the others have
 // all rows of the iteration in Y0.
 func (g *gen) scatter() {
+	x0, x1 := amd64.XReg(0), amd64.XReg(1)
 	switch g.w {
 	case 16:
-		g.f("VPACKUSWB Y1, Y0, Y2")
-		g.f("VPERMQ $0xD8, Y2, Y2")
-		g.f("VMOVDQU X2, (DI)")
-		g.f("VEXTRACTI128 $1, Y2, (DI)(DX*1)")
+		y2 := amd64.YReg(2)
+		g.b.VPACKUSWB(y2, amd64.YReg(0), amd64.YReg(1))
+		g.b.VPERMQ(0xD8, y2, y2)
+		g.b.VMOVDQUStore("(DI)", amd64.XReg(2))
+		g.b.VEXTRACTI128Store("(DI)(DX*1)", y2, 1)
 	case 8:
-		g.f("VEXTRACTI128 $1, Y0, X1")
-		g.f("VPACKUSWB X1, X0, X0")
-		g.f("VMOVQ X0, (DI)")
-		g.f("VPEXTRQ $1, X0, (DI)(DX*1)")
+		g.b.VEXTRACTI128(x1, amd64.YReg(0), 1)
+		g.b.VPACKUSWB(x0, x0, x1)
+		g.b.VMOVQStore("(DI)", x0)
+		g.b.VPEXTRQStore("(DI)(DX*1)", x0, 1)
 	default:
-		g.f("VEXTRACTI128 $1, Y0, X1")
-		g.f("VPACKUSWB X1, X0, X0")
-		g.f("VMOVD X0, (DI)")
-		g.f("VPEXTRD $1, X0, (DI)(DX*1)")
-		g.f("VPEXTRD $2, X0, (R9)")
-		g.f("VPEXTRD $3, X0, (R9)(DX*1)")
+		g.b.VEXTRACTI128(x1, amd64.YReg(0), 1)
+		g.b.VPACKUSWB(x0, x0, x1)
+		g.b.VMOVDStore("(DI)", x0)
+		g.b.VPEXTRDStore("(DI)(DX*1)", x0, 1)
+		g.b.VPEXTRDStore("(R9)", x0, 2)
+		g.b.VPEXTRDStore("(R9)(DX*1)", x0, 3)
 	}
 }
 
 func (g *gen) advance(base, stride string) {
 	switch g.rows() {
 	case 2:
-		g.f("LEAQ (%s)(%s*2), %s", base, stride, base)
+		g.b.Raw("LEAQ (%s)(%s*2), %s", base, stride, base)
 	default:
-		g.f("LEAQ (%s)(%s*4), %s", base, stride, base)
+		g.b.Raw("LEAQ (%s)(%s*4), %s", base, stride, base)
 	}
 }
 
 func uniName(w int) string { return fmt.Sprintf("weightUni%d", w) }
 func biName(w int) string  { return fmt.Sprintf("weightBi%d", w) }
 
+var uniSig = amd64.Layout(
+	[]string{"dst", "stride", "h", "weight", "rnd", "shift", "off"},
+	[]amd64.Type{amd64.Ptr, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64},
+	nil, nil)
+
+var biSig = amd64.Layout(
+	[]string{"dst", "dstStride", "src", "srcStride", "h", "wpair", "k", "shift"},
+	[]amd64.Type{amd64.Ptr, amd64.Int64, amd64.Ptr, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64},
+	nil, nil)
+
+// broadcastW loads the argument name into every 16-bit lane of register n.
+func (g *gen) broadcastW(name string, n int) {
+	g.b.LoadArg(name, "AX")
+	g.b.VMOVD(amd64.XReg(n), "AX")
+	g.b.VPBROADCASTWReg(amd64.YReg(n), amd64.XReg(n))
+}
+
+// broadcastD is broadcastW for 32-bit lanes.
+func (g *gen) broadcastD(name string, n int) {
+	g.b.LoadArg(name, "AX")
+	g.b.VMOVD(amd64.XReg(n), "AX")
+	g.b.VPBROADCASTDReg(amd64.YReg(n), amd64.XReg(n))
+}
+
 func (g *gen) uni() string {
-	g.b.Reset()
-	fmt.Fprintf(&g.b, "// func %s(dst *byte, stride, h, weight, rnd, shift, off int)\n", uniName(g.w))
-	fmt.Fprintf(&g.b, "TEXT ·%s(SB), NOSPLIT, $0-56\n", uniName(g.w))
-	g.f("MOVQ dst+0(FP), DI")
-	g.f("MOVQ stride+8(FP), DX")
-	g.f("MOVQ h+16(FP), R8")
-	g.f("MOVQ weight+24(FP), AX")
-	g.f("VMOVD AX, X10")
-	g.f("VPBROADCASTW X10, Y10")
-	g.f("MOVQ rnd+32(FP), AX")
-	g.f("VMOVD AX, X11")
-	g.f("VPBROADCASTW X11, Y11")
-	g.f("MOVQ shift+40(FP), AX")
-	g.f("VMOVQ AX, X13")
-	g.f("MOVQ off+48(FP), AX")
-	g.f("VMOVD AX, X12")
-	g.f("VPBROADCASTW X12, Y12")
-	g.b.WriteString("loop:\n")
+	g.b = amd64.NewFuncFlags(uniName(g.w), uniSig, 0, "NOSPLIT")
+	g.b.LoadArg("dst", "DI")
+	g.b.LoadArg("stride", "DX")
+	g.b.LoadArg("h", "R8")
+	g.broadcastW("weight", 10)
+	g.broadcastW("rnd", 11)
+	g.b.LoadArg("shift", "AX")
+	g.b.VMOVQ(amd64.XReg(13), "AX")
+	g.broadcastW("off", 12)
+	g.b.Label("loop")
 	g.gather(0, "DI", "DX", "R9", 1)
 	last := 0
 	if g.w == 16 {
 		last = 1
 	}
 	for n := 0; n <= last; n++ {
-		g.f("VPMULLW Y10, Y%d, Y%d", n, n)
-		g.f("VPADDW Y11, Y%d, Y%d", n, n)
-		g.f("VPSRAW X13, Y%d, Y%d", n, n)
-		g.f("VPADDW Y12, Y%d, Y%d", n, n)
+		v := amd64.YReg(n)
+		g.b.VPMULLW(v, v, amd64.YReg(10))
+		g.b.VPADDW(v, v, amd64.YReg(11))
+		g.b.VPSRAWReg(v, v, amd64.XReg(13))
+		g.b.VPADDW(v, v, amd64.YReg(12))
 	}
 	g.scatter()
 	g.advance("DI", "DX")
-	g.f("SUBQ $%d, R8", g.rows())
-	g.f("JNZ loop")
-	g.f("VZEROUPPER")
-	g.f("RET")
-	g.b.WriteString("\n")
-	return g.b.String()
+	g.b.Raw("SUBQ $%d, R8", g.rows())
+	g.b.Raw("JNZ loop")
+	g.b.VZEROUPPER()
+	g.b.Ret()
+	return fmt.Sprintf("// func %s(dst *byte, stride, h, weight, rnd, shift, off int)\n%s\n", uniName(g.w), g.b.Func().String())
 }
 
 func (g *gen) bi() string {
-	g.b.Reset()
-	fmt.Fprintf(&g.b, "// func %s(dst *byte, dstStride int, src *byte, srcStride, h, wpair, k, shift int)\n", biName(g.w))
-	fmt.Fprintf(&g.b, "TEXT ·%s(SB), NOSPLIT, $0-64\n", biName(g.w))
-	g.f("MOVQ dst+0(FP), DI")
-	g.f("MOVQ dstStride+8(FP), DX")
-	g.f("MOVQ src+16(FP), SI")
-	g.f("MOVQ srcStride+24(FP), CX")
-	g.f("MOVQ h+32(FP), R8")
-	g.f("MOVQ wpair+40(FP), AX")
-	g.f("VMOVD AX, X10")
-	g.f("VPBROADCASTD X10, Y10")
-	g.f("MOVQ k+48(FP), AX")
-	g.f("VMOVD AX, X11")
-	g.f("VPBROADCASTD X11, Y11")
-	g.f("MOVQ shift+56(FP), AX")
-	g.f("VMOVQ AX, X13")
-	g.b.WriteString("loop:\n")
+	g.b = amd64.NewFuncFlags(biName(g.w), biSig, 0, "NOSPLIT")
+	g.b.LoadArg("dst", "DI")
+	g.b.LoadArg("dstStride", "DX")
+	g.b.LoadArg("src", "SI")
+	g.b.LoadArg("srcStride", "CX")
+	g.b.LoadArg("h", "R8")
+	g.broadcastD("wpair", 10)
+	g.broadcastD("k", 11)
+	g.b.LoadArg("shift", "AX")
+	g.b.VMOVQ(amd64.XReg(13), "AX")
+	g.b.Label("loop")
+	y0, y1, y2, y3 := amd64.YReg(0), amd64.YReg(1), amd64.YReg(2), amd64.YReg(3)
 	// Rows of the iteration: width 16 is one row per pass of the body (the
 	// two-row grouping gains nothing before the multiply), the others fill a
 	// vector.
 	if g.w == 16 {
-		g.f("VPMOVZXBW (DI), Y0")
-		g.f("VPMOVZXBW (SI), Y1")
+		g.b.VPMOVZXBWMem(y0, "(DI)")
+		g.b.VPMOVZXBWMem(y1, "(SI)")
 	} else {
 		g.gather(0, "DI", "DX", "R9", 4)
 		g.gather(1, "SI", "CX", "R10", 4)
 	}
-	g.f("VPUNPCKLWD Y1, Y0, Y2")
-	g.f("VPUNPCKHWD Y1, Y0, Y3")
-	for _, n := range []int{2, 3} {
-		g.f("VPMADDWD Y10, Y%d, Y%d", n, n)
-		g.f("VPADDD Y11, Y%d, Y%d", n, n)
-		g.f("VPSRAD X13, Y%d, Y%d", n, n)
+	g.b.VPUNPCKLWD(y2, y0, y1)
+	g.b.VPUNPCKHWD(y3, y0, y1)
+	for _, v := range []amd64.YReg{y2, y3} {
+		g.b.VPMADDWD(v, v, amd64.YReg(10))
+		g.b.VPADDD(v, v, amd64.YReg(11))
+		g.b.VPSRADReg(v, v, amd64.XReg(13))
 	}
-	g.f("VPACKSSDW Y3, Y2, Y0")
+	g.b.VPACKSSDW(y0, y2, y3)
 	if g.w == 16 {
-		g.f("VEXTRACTI128 $1, Y0, X1")
-		g.f("VPACKUSWB X1, X0, X0")
-		g.f("VMOVDQU X0, (DI)")
-		g.f("ADDQ DX, DI")
-		g.f("ADDQ CX, SI")
-		g.f("DECQ R8")
+		x0, x1 := amd64.XReg(0), amd64.XReg(1)
+		g.b.VEXTRACTI128(x1, y0, 1)
+		g.b.VPACKUSWB(x0, x0, x1)
+		g.b.VMOVDQUStore("(DI)", x0)
+		g.b.Raw("ADDQ DX, DI")
+		g.b.Raw("ADDQ CX, SI")
+		g.b.Raw("DECQ R8")
 	} else {
 		g.scatter()
 		g.advance("DI", "DX")
 		g.advance("SI", "CX")
-		g.f("SUBQ $%d, R8", g.rows())
+		g.b.Raw("SUBQ $%d, R8", g.rows())
 	}
-	g.f("JNZ loop")
-	g.f("VZEROUPPER")
-	g.f("RET")
-	g.b.WriteString("\n")
-	return g.b.String()
+	g.b.Raw("JNZ loop")
+	g.b.VZEROUPPER()
+	g.b.Ret()
+	return fmt.Sprintf("// func %s(dst *byte, dstStride int, src *byte, srcStride, h, wpair, k, shift int)\n%s\n", biName(g.w), g.b.Func().String())
 }
 
 const header = "// Code generated by internal/genweight86; DO NOT EDIT.\n\n"
