@@ -29,14 +29,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/go-asmgen/asmgen/amd64"
+	"github.com/go-asmgen/asmgen/arm64"
 )
 
 var osExit = os.Exit
-
-type gen struct{ b strings.Builder }
-
-func (g *gen) f(format string, a ...any) { fmt.Fprintf(&g.b, "\t"+format+"\n", a...) }
-func (g *gen) l(format string, a ...any) { fmt.Fprintf(&g.b, format+"\n", a...) }
 
 var widths = []int{8, 4, 2}
 
@@ -47,226 +45,228 @@ func name(w int, avg bool) string {
 	return fmt.Sprintf("chroma%d", w)
 }
 
-// ---------------------------------------------------------------- amd64
+// argNames are the arguments of every kernel: two pointers, a stride, two
+// pointers, then integers.
+var argNames = []string{"dst0", "dst1", "dstStride", "src0", "src1", "srcStride", "h", "planes", "wx", "wy0", "wy1"}
 
-// loadH86 reads the row at SI and leaves its horizontal combination in X<d>.
-func (g *gen) loadH86(w, d int) {
-	switch w {
-	case 8:
-		g.f("VMOVQ (SI), X1")
-		g.f("VMOVQ 1(SI), X2")
-	case 4:
-		g.f("VMOVD (SI), X1")
-		g.f("VMOVD 1(SI), X2")
-	default:
-		g.f("MOVWLZX (SI), AX")
-		g.f("VMOVD AX, X1")
-		g.f("MOVWLZX 1(SI), AX")
-		g.f("VMOVD AX, X2")
-	}
-	g.f("VPUNPCKLBW X2, X1, X1")
-	g.f("VPMADDUBSW X6, X1, X%d", d)
+// function renders one kernel with its Go declaration as a comment.
+func function(fn string, text fmt.Stringer) string {
+	return fmt.Sprintf("// func %s(dst0, dst1 *byte, dstStride int, src0, src1 *byte, srcStride, h, planes, wx, wy0, wy1 int)\n%s\n", fn, text)
 }
 
-func (g *gen) amd64(w int, avg bool) {
-	g.l("// func %sAVX2(dst0, dst1 *byte, dstStride int, src0, src1 *byte, srcStride, h, planes, wx, wy0, wy1 int)", name(w, avg))
-	g.l("TEXT ·%sAVX2(SB), NOSPLIT, $0-88", name(w, avg))
-	g.f("MOVQ dst0+0(FP), DI")
-	g.f("MOVQ dst1+8(FP), R8")
-	g.f("MOVQ dstStride+16(FP), DX")
-	g.f("MOVQ src0+24(FP), SI")
-	g.f("MOVQ src1+32(FP), R9")
-	g.f("MOVQ srcStride+40(FP), BX")
-	g.f("MOVQ h+48(FP), R10")
-	g.f("MOVQ planes+56(FP), CX")
-	g.f("MOVQ wx+64(FP), AX")
-	g.f("VMOVD AX, X6")
-	g.f("VPBROADCASTW X6, X6")
-	g.f("MOVQ wy0+72(FP), AX")
-	g.f("VMOVD AX, X4")
-	g.f("VPBROADCASTW X4, X4")
-	g.f("MOVQ wy1+80(FP), AX")
-	g.f("VMOVD AX, X7")
-	g.f("VPBROADCASTW X7, X7")
-	g.f("MOVL $32, AX")
-	g.f("VMOVD AX, X9")
-	g.f("VPBROADCASTW X9, X9")
-	g.l("plane:")
-	g.f("MOVQ R10, R11")
-	g.loadH86(w, 0)
-	g.l("rows:")
-	g.f("ADDQ BX, SI")
-	g.loadH86(w, 3)
-	g.f("VPMULLW X4, X0, X5")
-	g.f("VPMULLW X7, X3, X8")
-	g.f("VPADDW X8, X5, X5")
-	g.f("VPADDW X9, X5, X5")
-	g.f("VPSRLW $6, X5, X5")
-	g.f("VPACKUSWB X5, X5, X5")
+// ---------------------------------------------------------------- amd64
+
+var sig86 = amd64.Layout(argNames,
+	[]amd64.Type{amd64.Ptr, amd64.Ptr, amd64.Int64, amd64.Ptr, amd64.Ptr, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64, amd64.Int64},
+	nil, nil)
+
+// loadH86 reads the row at SI and leaves its horizontal combination in X<d>.
+func loadH86(b *amd64.Builder, w, d int) {
+	switch w {
+	case 8:
+		b.VMOVQ(amd64.X1, "(SI)")
+		b.VMOVQ(amd64.X2, "1(SI)")
+	case 4:
+		b.VMOVD(amd64.X1, "(SI)")
+		b.VMOVD(amd64.X2, "1(SI)")
+	default:
+		b.Raw("MOVWLZX (SI), AX")
+		b.VMOVD(amd64.X1, "AX")
+		b.Raw("MOVWLZX 1(SI), AX")
+		b.VMOVD(amd64.X2, "AX")
+	}
+	b.VPUNPCKLBW(amd64.X1, amd64.X1, amd64.X2)
+	b.VPMADDUBSW(amd64.XReg(d), amd64.X1, amd64.X6)
+}
+
+// broadcast86 copies the low half of AX into every 16-bit lane of x.
+func broadcast86(b *amd64.Builder, x amd64.XReg) {
+	b.VMOVD(x, "AX")
+	b.VPBROADCASTWReg(x, x)
+}
+
+func kernel86(w int, avg bool) string {
+	fn := name(w, avg) + "AVX2"
+	b := amd64.NewFuncFlags(fn, sig86, 0, "NOSPLIT")
+	b.LoadArg("dst0", "DI")
+	b.LoadArg("dst1", "R8")
+	b.LoadArg("dstStride", "DX")
+	b.LoadArg("src0", "SI")
+	b.LoadArg("src1", "R9")
+	b.LoadArg("srcStride", "BX")
+	b.LoadArg("h", "R10")
+	b.LoadArg("planes", "CX")
+	b.LoadArg("wx", "AX")
+	broadcast86(b, amd64.X6)
+	b.LoadArg("wy0", "AX")
+	broadcast86(b, amd64.X4)
+	b.LoadArg("wy1", "AX")
+	broadcast86(b, amd64.X7)
+	b.Raw("MOVL $32, AX")
+	broadcast86(b, amd64.X9)
+	b.Label("plane")
+	b.Raw("MOVQ R10, R11")
+	loadH86(b, w, 0)
+	b.Label("rows")
+	b.Raw("ADDQ BX, SI")
+	loadH86(b, w, 3)
+	b.VPMULLW(amd64.X5, amd64.X0, amd64.X4)
+	b.VPMULLW(amd64.X8, amd64.X3, amd64.X7)
+	b.VPADDW(amd64.X5, amd64.X5, amd64.X8)
+	b.VPADDW(amd64.X5, amd64.X5, amd64.X9)
+	b.VPSRLW(amd64.X5, amd64.X5, 6)
+	b.VPACKUSWB(amd64.X5, amd64.X5, amd64.X5)
 	if avg {
 		// (dst + p + 1) >> 1, 8-273: the second prediction of a bi-predicted block
 		switch w {
 		case 8:
-			g.f("VMOVQ (DI), X8")
+			b.VMOVQ(amd64.X8, "(DI)")
 		case 4:
-			g.f("VMOVD (DI), X8")
+			b.VMOVD(amd64.X8, "(DI)")
 		default:
-			g.f("MOVWLZX (DI), AX")
-			g.f("VMOVD AX, X8")
+			b.Raw("MOVWLZX (DI), AX")
+			b.VMOVD(amd64.X8, "AX")
 		}
-		g.f("VPAVGB X8, X5, X5")
+		b.VPAVGB(amd64.X5, amd64.X5, amd64.X8)
 	}
 	switch w {
 	case 8:
-		g.f("VMOVQ X5, (DI)")
+		b.VMOVQStore("(DI)", amd64.X5)
 	case 4:
-		g.f("VMOVD X5, (DI)")
+		b.VMOVDStore("(DI)", amd64.X5)
 	default:
-		g.f("VPEXTRW $0, X5, (DI)")
+		b.VPEXTRWStore("(DI)", amd64.X5, 0)
 	}
-	g.f("ADDQ DX, DI")
-	g.f("VMOVDQA X3, X0")
-	g.f("DECQ R11")
-	g.f("JNZ rows")
-	g.f("DECQ CX")
-	g.f("JZ done")
-	g.f("MOVQ R8, DI")
-	g.f("MOVQ R9, SI")
-	g.f("JMP plane")
-	g.l("done:")
-	g.f("VZEROUPPER")
-	g.f("RET")
-	g.l("")
-}
-
-func (g *gen) amd64File() string {
-	g.b.Reset()
-	g.l("// Code generated by internal/genchroma; DO NOT EDIT.")
-	g.l("")
-	g.l("//go:build amd64 && !purego")
-	g.l("")
-	g.l("#include \"textflag.h\"")
-	g.l("")
-	for _, avg := range []bool{false, true} {
-		for _, w := range widths {
-			g.amd64(w, avg)
-		}
-	}
-	return g.b.String()
+	b.Raw("ADDQ DX, DI")
+	b.VMOVDQA(amd64.X0, amd64.X3)
+	b.Raw("DECQ R11")
+	b.Raw("JNZ rows")
+	b.Raw("DECQ CX")
+	b.Raw("JZ done")
+	b.Raw("MOVQ R8, DI")
+	b.Raw("MOVQ R9, SI")
+	b.Raw("JMP plane")
+	b.Label("done")
+	b.VZEROUPPER()
+	b.Ret()
+	return function(fn, b.Func())
 }
 
 // ---------------------------------------------------------------- arm64
 
-func (g *gen) loadH64(w, d int) {
+var sig64 = arm64.Layout(argNames,
+	[]arm64.Type{arm64.Ptr, arm64.Ptr, arm64.Int64, arm64.Ptr, arm64.Ptr, arm64.Int64, arm64.Int64, arm64.Int64, arm64.Int64, arm64.Int64, arm64.Int64},
+	nil, nil)
+
+// loadH64 reads the row at R2 and leaves its horizontal combination in V<d>.
+func loadH64(b *arm64.Builder, w, d int) {
 	switch w {
 	case 8:
-		g.f("VLD1 (R2), [V1.B8]")
-		g.f("ADD $1, R2, R6")
-		g.f("VLD1 (R6), [V2.B8]")
+		b.VLD1x8B(1, "R2")
+		b.Raw("ADD $1, R2, R6")
+		b.VLD1x8B(2, "R6")
 	case 4:
-		g.f("MOVWU (R2), R7")
-		g.f("VMOV R7, V1.S[0]")
-		g.f("MOVWU 1(R2), R7")
-		g.f("VMOV R7, V2.S[0]")
+		b.Raw("MOVWU (R2), R7")
+		b.VMOVInsS(1, 0, "R7")
+		b.Raw("MOVWU 1(R2), R7")
+		b.VMOVInsS(2, 0, "R7")
 	default:
-		g.f("MOVHU (R2), R7")
-		g.f("VMOV R7, V1.H[0]")
-		g.f("MOVHU 1(R2), R7")
-		g.f("VMOV R7, V2.H[0]")
+		b.Raw("MOVHU (R2), R7")
+		b.VMOVInsH(1, 0, "R7")
+		b.Raw("MOVHU 1(R2), R7")
+		b.VMOVInsH(2, 0, "R7")
 	}
-	g.f("VUMULL V20.B8, V1.B8, V%d.H8", d)
-	g.f("VUMLAL V21.B8, V2.B8, V%d.H8", d)
+	b.VUMULL8H(d, 1, 20)
+	b.VUMLAL8H(d, 2, 21)
 }
 
-func (g *gen) arm64(w int, avg bool) {
-	g.l("// func %sNEON(dst0, dst1 *byte, dstStride int, src0, src1 *byte, srcStride, h, planes, wx, wy0, wy1 int)", name(w, avg))
-	g.l("TEXT ·%sNEON(SB), NOSPLIT, $0-88", name(w, avg))
-	g.f("MOVD dst0+0(FP), R0")
-	g.f("MOVD dst1+8(FP), R8")
-	g.f("MOVD dstStride+16(FP), R1")
-	g.f("MOVD src0+24(FP), R2")
-	g.f("MOVD src1+32(FP), R9")
-	g.f("MOVD srcStride+40(FP), R3")
-	g.f("MOVD h+48(FP), R10")
-	g.f("MOVD planes+56(FP), R4")
-	g.f("MOVD wx+64(FP), R5")
-	g.f("AND $255, R5, R12")
-	g.f("LSR $8, R5, R13")
-	g.f("VDUP R12, V20.B8")
-	g.f("VDUP R13, V21.B8")
-	g.f("MOVD wy0+72(FP), R12")
-	g.f("VDUP R12, V22.H8")
-	g.f("MOVD wy1+80(FP), R12")
-	g.f("VDUP R12, V23.H8")
-	g.l("plane:")
-	g.f("MOVD R10, R11")
-	g.loadH64(w, 0)
-	g.l("rows:")
-	g.f("ADD R3, R2, R2")
-	g.loadH64(w, 3)
-	g.f("VMUL V22.H8, V0.H8, V5.H8")
-	g.f("VMLA V23.H8, V3.H8, V5.H8")
-	g.f("VSRSHR $6, V5.H8, V5.H8")
-	g.f("VXTN V5.H8, V5.B8")
+func kernel64(w int, avg bool) string {
+	fn := name(w, avg) + "NEON"
+	b := arm64.NewFuncFlags(fn, sig64, 0, "NOSPLIT")
+	b.LoadArg("dst0", "R0")
+	b.LoadArg("dst1", "R8")
+	b.LoadArg("dstStride", "R1")
+	b.LoadArg("src0", "R2")
+	b.LoadArg("src1", "R9")
+	b.LoadArg("srcStride", "R3")
+	b.LoadArg("h", "R10")
+	b.LoadArg("planes", "R4")
+	b.LoadArg("wx", "R5")
+	b.Raw("AND $255, R5, R12")
+	b.Raw("LSR $8, R5, R13")
+	b.VDUP8B(20, "R12")
+	b.VDUP8B(21, "R13")
+	b.LoadArg("wy0", "R12")
+	b.VDUP8H(22, "R12")
+	b.LoadArg("wy1", "R12")
+	b.VDUP8H(23, "R12")
+	b.Label("plane")
+	b.Raw("MOVD R10, R11")
+	loadH64(b, w, 0)
+	b.Label("rows")
+	b.Raw("ADD R3, R2, R2")
+	loadH64(b, w, 3)
+	b.VMUL8H(5, 0, 22)
+	b.VMLA8H(5, 3, 23)
+	b.VSRSHR8H(5, 5, 6)
+	b.VXTN8B(5, 5)
 	if avg {
 		// (dst + p + 1) >> 1, 8-273: the second prediction of a bi-predicted block
 		switch w {
 		case 8:
-			g.f("VLD1 (R0), [V6.B8]")
+			b.VLD1x8B(6, "R0")
 		case 4:
-			g.f("MOVWU (R0), R7")
-			g.f("VMOV R7, V6.S[0]")
+			b.Raw("MOVWU (R0), R7")
+			b.VMOVInsS(6, 0, "R7")
 		default:
-			g.f("MOVHU (R0), R7")
-			g.f("VMOV R7, V6.H[0]")
+			b.Raw("MOVHU (R0), R7")
+			b.VMOVInsH(6, 0, "R7")
 		}
-		g.f("VURHADD V6.B8, V5.B8, V5.B8")
+		b.VURHADD8B(5, 5, 6)
 	}
 	switch w {
 	case 8:
-		g.f("VST1 [V5.B8], (R0)")
+		b.VST1x8B(5, "R0")
 	case 4:
-		g.f("VMOV V5.S[0], R7")
-		g.f("MOVW R7, (R0)")
+		b.VMOVExtS("R7", 5, 0)
+		b.Raw("MOVW R7, (R0)")
 	default:
-		g.f("VMOV V5.H[0], R7")
-		g.f("MOVH R7, (R0)")
+		b.VMOVExtH("R7", 5, 0)
+		b.Raw("MOVH R7, (R0)")
 	}
-	g.f("ADD R1, R0, R0")
-	g.f("VORR V3.B16, V3.B16, V0.B16")
-	g.f("SUBS $1, R11, R11")
-	g.f("BNE rows")
-	g.f("SUBS $1, R4, R4")
-	g.f("BEQ done")
-	g.f("MOVD R8, R0")
-	g.f("MOVD R9, R2")
-	g.f("B plane")
-	g.l("done:")
-	g.f("RET")
-	g.l("")
+	b.Raw("ADD R1, R0, R0")
+	b.VORR16B(0, 3, 3)
+	b.Raw("SUBS $1, R11, R11")
+	b.Raw("BNE rows")
+	b.Raw("SUBS $1, R4, R4")
+	b.Raw("BEQ done")
+	b.Raw("MOVD R8, R0")
+	b.Raw("MOVD R9, R2")
+	b.Raw("B plane")
+	b.Label("done")
+	b.Ret()
+	return function(fn, b.Func())
 }
 
-func (g *gen) arm64File() string {
-	g.b.Reset()
-	g.l("// Code generated by internal/genchroma; DO NOT EDIT.")
-	g.l("")
-	g.l("//go:build arm64 && !purego")
-	g.l("")
-	g.l("#include \"textflag.h\"")
-	g.l("")
+// ---------------------------------------------------------------- files
+
+// file renders the .s file of one architecture: every width, put then average.
+func file(arch string, kernel func(w int, avg bool) string) string {
+	var s strings.Builder
+	s.WriteString("// Code generated by internal/genchroma; DO NOT EDIT.\n\n")
+	s.WriteString("//go:build " + arch + " && !purego\n\n#include \"textflag.h\"\n\n")
 	for _, avg := range []bool{false, true} {
 		for _, w := range widths {
-			g.arm64(w, avg)
+			s.WriteString(kernel(w, avg))
 		}
 	}
-	return g.b.String()
+	return s.String()
 }
 
 func files() map[string]string {
-	var g gen
 	return map[string]string{
-		"mc/chroma_amd64.s": g.amd64File(),
-		"mc/chroma_arm64.s": g.arm64File(),
+		"mc/chroma_amd64.s": file("amd64", kernel86),
+		"mc/chroma_arm64.s": file("arm64", kernel64),
 	}
 }
 
