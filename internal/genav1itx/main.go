@@ -522,7 +522,15 @@ func files() map[string]string {
 
 var osExit = os.Exit
 
-func main() { osExit(run(".")) }
+// main takes the repository root as its optional argument (default "."): go
+// generate runs it from package itx with "..".
+func main() {
+	root := "."
+	if len(os.Args) > 1 {
+		root = os.Args[1]
+	}
+	osExit(run(root))
+}
 
 func run(root string) int {
 	for path, content := range files() {

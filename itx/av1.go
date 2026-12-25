@@ -1,6 +1,7 @@
 package itx
 
 //go:generate go run ../internal/genav1itx ..
+//go:generate go run ../internal/genvp9itx ..
 
 import (
 	"math"

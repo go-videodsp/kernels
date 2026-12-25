@@ -1,5 +1,7 @@
 package cabac
 
+//go:generate go run ../internal/gencabac ..
+
 // A context is one byte, pStateIdx<<1 | valMPS. The engine reads three tables
 // by that byte and one by the width of the least probable subrange. The tables
 // are laid out in one block, in this order, which the assembly addresses by

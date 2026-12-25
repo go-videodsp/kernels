@@ -55,6 +55,9 @@ func TestMainWritesIntoCabacAndExitsOnFailure(t *testing.T) {
 	saved := osExit
 	defer func() { osExit = saved }()
 	osExit = func(c int) { code = c }
+	args := os.Args
+	defer func() { os.Args = args }()
+	os.Args = []string{"gencabac"}
 
 	main()
 	if code != 0 {
@@ -70,5 +73,19 @@ func TestMainWritesIntoCabacAndExitsOnFailure(t *testing.T) {
 	main()
 	if code != 1 {
 		t.Fatalf("exit %d, want 1 without the directory", code)
+	}
+
+	// The argument names the root, from any working directory.
+	if err := os.Mkdir(filepath.Join(root, "cabac"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(wd); err != nil {
+		t.Fatal(err)
+	}
+	code = 0
+	os.Args = []string{"gencabac", root}
+	main()
+	if code != 0 {
+		t.Fatalf("exit %d with a root argument", code)
 	}
 }
