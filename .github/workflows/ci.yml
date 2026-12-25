@@ -26,6 +26,24 @@ jobs:
             exit 1
           fi
 
+  # Every //go:generate line runs from its package directory, and what it
+  # writes is what is committed.
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go generate ./...
+      - name: the tree is clean after go generate
+        run: |
+          dirty=$(git status --porcelain)
+          if [ -n "$dirty" ]; then
+            echo "::error::go generate changed the tree:"; echo "$dirty"; git diff --stat
+            exit 1
+          fi
+
   # vet on the host and on 386: a 32-bit target catches int overflow and
   # struct-size assumptions that the 64-bit lanes cannot. darwin/arm64 keeps
   # the module compiling for macOS now that no test lane runs there.

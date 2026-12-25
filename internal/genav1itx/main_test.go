@@ -62,9 +62,19 @@ func TestWriteAndExit(t *testing.T) {
 	saved := osExit
 	defer func() { osExit = saved }()
 	osExit = func(c int) { code = c }
+	args := os.Args
+	defer func() { os.Args = args }()
+	os.Args = []string{"genav1itx"}
 	main()
 	if code != 1 {
 		t.Errorf("exit code %d, want 1", code)
+	}
+
+	// The argument names the root.
+	os.Args = []string{"genav1itx", root}
+	main()
+	if code != 0 {
+		t.Errorf("exit code %d with a root argument, want 0", code)
 	}
 }
 

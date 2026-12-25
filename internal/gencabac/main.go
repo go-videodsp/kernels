@@ -596,8 +596,14 @@ func write(dir string) error {
 	return nil
 }
 
+// main takes the repository root as its optional argument (default "."): go
+// generate runs it from package cabac with "..".
 func main() {
-	if err := write("cabac"); err != nil {
+	root := "."
+	if len(os.Args) > 1 {
+		root = os.Args[1]
+	}
+	if err := write(filepath.Join(root, "cabac")); err != nil {
 		fmt.Fprintln(os.Stderr, "gencabac:", err)
 		osExit(1)
 	}
