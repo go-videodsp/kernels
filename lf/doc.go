@@ -23,9 +23,10 @@
 // in one call: one bounds proof for a whole row of 8x8 blocks, the edges
 // filtered in the order and with the arguments of the C loops, the levels read
 // from a table of 64 VP9Thr (mblim, lim, hev_thr) indexed by the per-block
-// level bytes. They return false, touching nothing, when no vector kernel runs
-// on the host or the row does not fit in the buffer, and the caller then runs
-// its per-edge loop.
+// level bytes. On amd64 with AVX2 the walk over the blocks is in assembly, next
+// to the filters it calls. They return false, touching nothing, when no vector
+// kernel runs on the host, the row does not fit in the buffer or there are too
+// few level bytes, and the caller then runs its per-edge loop.
 //
 // The VP8 loop filters of libvpx (VP8LoopFilterH/V, VP8MBLoopFilterH/V,
 // VP8SimpleFilterH/V and the chroma forms VP8LoopFilterUVH/UVV,
