@@ -10,6 +10,36 @@ import (
 	"testing"
 )
 
+// VP8FilterRow on planes that are exactly the windows of the row, against an
+// inaccessible page at either end.
+func TestVP8FilterRowGuardPages(t *testing.T) {
+	old := debug.SetPanicOnFault(true)
+	defer debug.SetPanicOnFault(old)
+	r := rand.New(rand.NewSource(13))
+	for _, atEnd := range []bool{true, false} {
+		for _, pad := range []int{0, 7, 48} {
+			for round := 0; round < 40; round++ {
+				n := 1 + r.Intn(3)
+				want := vp8ExactRow(r, n, pad)
+				got := want
+				got.y, got.u, got.v = guarded(t, len(want.y), atEnd), guarded(t, len(want.u), atEnd), guarded(t, len(want.v), atEnd)
+				copy(got.y, want.y)
+				copy(got.u, want.u)
+				copy(got.v, want.v)
+				mbs := vp8RandomRow(r, n)
+				for i := range mbs {
+					mbs[i].Edges = vp8AllEdges
+				}
+				want.perEdge(mbs)
+				got.filter(mbs)
+				if !got.equal(want) {
+					t.Fatalf("atEnd=%v pad %d: differs from the per-edge calls", atEnd, pad)
+				}
+			}
+		}
+	}
+}
+
 // Every kernel on planes that are exactly its footprint, end-aligned and
 // start-aligned against an inaccessible page: any access outside the taps of
 // the filtered lines faults.
