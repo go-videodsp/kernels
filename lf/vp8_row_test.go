@@ -274,8 +274,11 @@ func TestVP8FilterRowRefusals(t *testing.T) {
 	}
 
 	// Nothing to filter: the planes are not looked at.
-	VP8FilterRow(nil, nil, nil, -1, -1, -1, 0, 0, nil)
-	VP8FilterRow(nil, nil, nil, -1, -1, -1, 0, 0, make([]VP8MBFilter, 3))
+	for _, n := range []int{0, 3} {
+		if mbPanics(func() { VP8FilterRow(nil, nil, nil, -1, -1, -1, 0, 0, make([]VP8MBFilter, n)) }) {
+			t.Errorf("%d macroblocks without an edge: the planes were looked at", n)
+		}
+	}
 }
 
 // FuzzVP8FilterRow: a call panics exactly when the region proof fails, a
