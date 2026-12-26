@@ -5,37 +5,37 @@
 package lf
 
 //go:noescape
-func vp9LpfH4(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
+func vp9LpfH4(pix *byte, stride int, t0, t1 *VP9Thr)
 
 //go:noescape
-func vp9LpfV4(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
+func vp9LpfV4(pix *byte, stride int, t0, t1 *VP9Thr)
 
 //go:noescape
-func vp9LpfH8(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
+func vp9LpfH8(pix *byte, stride int, t0, t1 *VP9Thr)
 
 //go:noescape
-func vp9LpfV8(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
+func vp9LpfV8(pix *byte, stride int, t0, t1 *VP9Thr)
 
 //go:noescape
-func vp9LpfH16(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
+func vp9LpfH16(pix *byte, stride int, t0, t1 *VP9Thr)
 
 //go:noescape
-func vp9LpfV16(pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int)
+func vp9LpfV16(pix *byte, stride int, t0, t1 *VP9Thr)
 
 //go:noescape
-func vp9LpfH4x8(pix *byte, stride int, bl, li, th int)
+func vp9LpfH4x8(pix *byte, stride int, t *VP9Thr)
 
 //go:noescape
-func vp9LpfV4x8(pix *byte, stride int, bl, li, th int)
+func vp9LpfV4x8(pix *byte, stride int, t *VP9Thr)
 
 //go:noescape
-func vp9LpfH8x8(pix *byte, stride int, bl, li, th int)
+func vp9LpfH8x8(pix *byte, stride int, t *VP9Thr)
 
 //go:noescape
-func vp9LpfV8x8(pix *byte, stride int, bl, li, th int)
+func vp9LpfV8x8(pix *byte, stride int, t *VP9Thr)
 
 //go:noescape
-func vp9LpfH16x8(pix *byte, stride int, bl, li, th int)
+func vp9LpfH16x8(pix *byte, stride int, t *VP9Thr)
 
 //go:noescape
-func vp9LpfV16x8(pix *byte, stride int, bl, li, th int)
+func vp9LpfV16x8(pix *byte, stride int, t *VP9Thr)

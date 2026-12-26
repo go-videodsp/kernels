@@ -503,28 +503,32 @@ func (g *gen) transposeOut8(colStart, sc int) {
 	}
 }
 
-// bcast1 builds in X(n) the byte vector of one argument.
-func (g *gen) bcast1(a string, n int) {
-	g.f("MOVQ %s, AX", a)
-	g.f("VMOVD AX, X%d", n)
-	g.f("VPBROADCASTB X%d, X%d", n, n)
-}
-
-// bcast2 builds in X(n) the byte vector [first x8 | second x8] from two
-// arguments.
-func (g *gen) bcast2(a0, a1 string, n int) {
-	g.f("MOVQ %s, AX", a0)
-	g.f("VMOVD AX, X%d", n)
-	g.f("VPBROADCASTB X%d, X%d", n, n)
-	g.f("MOVQ %s, AX", a1)
-	g.f("VMOVD AX, X0")
-	g.f("VPBROADCASTB X0, X0")
-	g.f("VPUNPCKLQDQ X0, X%d, X%d", n, n)
+// thresholds builds the byte vectors of blimit, limit and thresh in X13, X14 and
+// X15 from the VP9Thr (three bytes, in that order) each pointer argument names:
+// one set for all lines, or the first for the low eight and the second for the
+// high eight.
+func (g *gen) thresholds() {
+	if g.eight {
+		g.f("MOVQ t+16(FP), AX")
+	} else {
+		g.f("MOVQ t0+16(FP), AX")
+	}
+	for i := range 3 {
+		g.f("VPBROADCASTB %d(AX), X%d", i, 13+i)
+	}
+	if g.eight {
+		return
+	}
+	g.f("MOVQ t1+24(FP), AX")
+	for i := range 3 {
+		g.f("VPBROADCASTB %d(AX), X0", i)
+		g.f("VPUNPCKLQDQ X0, X%d, X%d", 13+i, 13+i)
+	}
 }
 
 const (
-	sig  = "pix *byte, stride int, bl0, li0, th0, bl1, li1, th1 int"
-	sig8 = "pix *byte, stride int, bl, li, th int"
+	sig  = "pix *byte, stride int, t0, t1 *VP9Thr"
+	sig8 = "pix *byte, stride int, t *VP9Thr"
 )
 
 func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
@@ -542,10 +546,10 @@ func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
 	}
 	if eight {
 		fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig8)
-		fmt.Fprintf(&g.b, "TEXT ·%s(SB), 0, $%d-40\n", name, frame)
+		fmt.Fprintf(&g.b, "TEXT ·%s(SB), 0, $%d-24\n", name, frame)
 	} else {
 		fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig)
-		fmt.Fprintf(&g.b, "TEXT ·%s(SB), 0, $%d-64\n", name, frame)
+		fmt.Fprintf(&g.b, "TEXT ·%s(SB), 0, $%d-32\n", name, frame)
 	}
 	g.f("MOVQ pix+0(FP), DI")
 	g.f("MOVQ stride+8(FP), DX")
@@ -573,15 +577,7 @@ func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
 		g.f("MOVQ DI, R8")
 		g.f("SUBQ SI, R8")
 	}
-	if eight {
-		g.bcast1("bl+16(FP)", 13)
-		g.bcast1("li+24(FP)", 14)
-		g.bcast1("th+32(FP)", 15)
-	} else {
-		g.bcast2("bl0+16(FP)", "bl1+40(FP)", 13)
-		g.bcast2("li0+24(FP)", "li1+48(FP)", 14)
-		g.bcast2("th0+32(FP)", "th1+56(FP)", 15)
-	}
+	g.thresholds()
 	g.core()
 	if vertical {
 		switch {

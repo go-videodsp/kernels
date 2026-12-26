@@ -28,27 +28,27 @@ import "fmt"
 // last eight blimit1, limit1, thresh1.
 func VP9LpfH4Dual(pix []byte, off, stride int, blimit0, limit0, thresh0, blimit1, limit1, thresh1 uint8) {
 	vp9Check(pix, off, stride, false, vp9L4)
-	vp9Edge(pix, off, stride, false, vp9L4, vp9Thr{blimit0, limit0, thresh0}, vp9Thr{blimit1, limit1, thresh1})
+	vp9Edge(pix, off, stride, false, vp9L4, &VP9Thr{blimit0, limit0, thresh0}, &VP9Thr{blimit1, limit1, thresh1})
 }
 
 // VP9LpfV4Dual is vpx_lpf_vertical_4_dual: filter4 on the sixteen rows
 // starting at pix[off].
 func VP9LpfV4Dual(pix []byte, off, stride int, blimit0, limit0, thresh0, blimit1, limit1, thresh1 uint8) {
 	vp9Check(pix, off, stride, true, vp9L4)
-	vp9Edge(pix, off, stride, true, vp9L4, vp9Thr{blimit0, limit0, thresh0}, vp9Thr{blimit1, limit1, thresh1})
+	vp9Edge(pix, off, stride, true, vp9L4, &VP9Thr{blimit0, limit0, thresh0}, &VP9Thr{blimit1, limit1, thresh1})
 }
 
 // VP9LpfH8Dual is vpx_lpf_horizontal_8_dual: filter8 (the 7-tap filter on flat
 // lines, filter4 elsewhere) on sixteen columns.
 func VP9LpfH8Dual(pix []byte, off, stride int, blimit0, limit0, thresh0, blimit1, limit1, thresh1 uint8) {
 	vp9Check(pix, off, stride, false, vp9L8)
-	vp9Edge(pix, off, stride, false, vp9L8, vp9Thr{blimit0, limit0, thresh0}, vp9Thr{blimit1, limit1, thresh1})
+	vp9Edge(pix, off, stride, false, vp9L8, &VP9Thr{blimit0, limit0, thresh0}, &VP9Thr{blimit1, limit1, thresh1})
 }
 
 // VP9LpfV8Dual is vpx_lpf_vertical_8_dual: filter8 on sixteen rows.
 func VP9LpfV8Dual(pix []byte, off, stride int, blimit0, limit0, thresh0, blimit1, limit1, thresh1 uint8) {
 	vp9Check(pix, off, stride, true, vp9L8)
-	vp9Edge(pix, off, stride, true, vp9L8, vp9Thr{blimit0, limit0, thresh0}, vp9Thr{blimit1, limit1, thresh1})
+	vp9Edge(pix, off, stride, true, vp9L8, &VP9Thr{blimit0, limit0, thresh0}, &VP9Thr{blimit1, limit1, thresh1})
 }
 
 // VP9LpfH16Dual is vpx_lpf_horizontal_16_dual: filter16 (the 15-tap filter on
@@ -56,14 +56,14 @@ func VP9LpfV8Dual(pix []byte, off, stride int, blimit0, limit0, thresh0, blimit1
 // thresholds.
 func VP9LpfH16Dual(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check(pix, off, stride, false, vp9L16)
-	t := vp9Thr{blimit, limit, thresh}
+	t := &VP9Thr{blimit, limit, thresh}
 	vp9Edge(pix, off, stride, false, vp9L16, t, t)
 }
 
 // VP9LpfV16Dual is vpx_lpf_vertical_16_dual: filter16 on sixteen rows.
 func VP9LpfV16Dual(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check(pix, off, stride, true, vp9L16)
-	t := vp9Thr{blimit, limit, thresh}
+	t := &VP9Thr{blimit, limit, thresh}
 	vp9Edge(pix, off, stride, true, vp9L16, t, t)
 }
 
@@ -74,37 +74,37 @@ func VP9LpfV16Dual(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 // VP9LpfH4 is vpx_lpf_horizontal_4: filter4 on the eight columns starting at pix[off].
 func VP9LpfH4(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check8(pix, off, stride, false, vp9L4)
-	vp9Edge8(pix, off, stride, false, vp9L4, vp9Thr{blimit, limit, thresh})
+	vp9Edge8(pix, off, stride, false, vp9L4, &VP9Thr{blimit, limit, thresh})
 }
 
 // VP9LpfV4 is vpx_lpf_vertical_4: filter4 on the eight rows starting at pix[off].
 func VP9LpfV4(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check8(pix, off, stride, true, vp9L4)
-	vp9Edge8(pix, off, stride, true, vp9L4, vp9Thr{blimit, limit, thresh})
+	vp9Edge8(pix, off, stride, true, vp9L4, &VP9Thr{blimit, limit, thresh})
 }
 
 // VP9LpfH8 is vpx_lpf_horizontal_8 on eight columns.
 func VP9LpfH8(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check8(pix, off, stride, false, vp9L8)
-	vp9Edge8(pix, off, stride, false, vp9L8, vp9Thr{blimit, limit, thresh})
+	vp9Edge8(pix, off, stride, false, vp9L8, &VP9Thr{blimit, limit, thresh})
 }
 
 // VP9LpfV8 is vpx_lpf_vertical_8 on eight rows.
 func VP9LpfV8(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check8(pix, off, stride, true, vp9L8)
-	vp9Edge8(pix, off, stride, true, vp9L8, vp9Thr{blimit, limit, thresh})
+	vp9Edge8(pix, off, stride, true, vp9L8, &VP9Thr{blimit, limit, thresh})
 }
 
 // VP9LpfH16 is vpx_lpf_horizontal_16 (the 8-column form) on eight columns.
 func VP9LpfH16(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check8(pix, off, stride, false, vp9L16)
-	vp9Edge8(pix, off, stride, false, vp9L16, vp9Thr{blimit, limit, thresh})
+	vp9Edge8(pix, off, stride, false, vp9L16, &VP9Thr{blimit, limit, thresh})
 }
 
 // VP9LpfV16 is vpx_lpf_vertical_16 on eight rows.
 func VP9LpfV16(pix []byte, off, stride int, blimit, limit, thresh uint8) {
 	vp9Check8(pix, off, stride, true, vp9L16)
-	vp9Edge8(pix, off, stride, true, vp9L16, vp9Thr{blimit, limit, thresh})
+	vp9Edge8(pix, off, stride, true, vp9L16, &VP9Thr{blimit, limit, thresh})
 }
 
 // vp9Check is the bounds proof: no call to internal/bounds, the cold path is

@@ -31,7 +31,8 @@ func vp9RowsOK() bool { return (vp9Accel() || vp9RowsForce) && !vp9RowsOff }
 
 // VP9Thr is one filter level of libvpx's loop_filter_info_n: mblim (the
 // blimit of the block edges, blim of the inner ones is the same value here),
-// lim and hev_thr.
+// lim and hev_thr. The amd64 kernels read the three bytes in this order through
+// a pointer (TestVP9ThrLayout).
 type VP9Thr struct{ Mblim, Lim, HevThr uint8 }
 
 func (t *VP9Thr) v() vp9Thr { return vp9Thr{t.Mblim, t.Lim, t.HevThr} }
@@ -92,8 +93,8 @@ func VP9LpfVertRow2(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 	ss0 := off
 	for mask := all; mask != 0; mask = (mask &^ dualOne) >> 1 {
 		if mask&dualOne != 0 {
-			l0 := thr[lfl[0]].v()
-			l1 := thr[lfl[fwd]].v()
+			l0 := &thr[lfl[0]]
+			l1 := &thr[lfl[fwd]]
 			ss1 := ss0 + 8*stride
 
 			if mask16&dualOne != 0 {
@@ -173,7 +174,7 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 	for mask := all; mask != 0; {
 		count := 1
 		if mask&1 != 0 {
-			level := thr[lfl[0]].v()
+			level := &thr[lfl[0]]
 			switch {
 			case mask16&1 != 0:
 				if mask16&3 == 3 {
@@ -184,7 +185,7 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 				}
 			case mask8&1 != 0:
 				if mask8&3 == 3 {
-					next := thr[lfl[1]].v()
+					next := &thr[lfl[1]]
 					vp9Edge(pix, off, stride, false, vp9L8, level, next)
 					if mask4Int&3 == 3 {
 						vp9Edge(pix, off+4*stride, stride, false, vp9L4, level, next)
@@ -202,7 +203,7 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 				}
 			case mask4&1 != 0:
 				if mask4&3 == 3 {
-					next := thr[lfl[1]].v()
+					next := &thr[lfl[1]]
 					vp9Edge(pix, off, stride, false, vp9L4, level, next)
 					if mask4Int&3 == 3 {
 						vp9Edge(pix, off+4*stride, stride, false, vp9L4, level, next)
