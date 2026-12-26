@@ -89,9 +89,29 @@ func VP9LpfVertRow2(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		return false
 	}
 
+	masks := vp9PackMasks(m16, mask8&cutoff, mask4&cutoff, mask4Int&cutoff)
+	if narrow { // the second row of blocks sits at bit 8 for the walk
+		masks = masks&0x000f000f000f000f | masks&0x00f000f000f000f0<<4
+	}
+	if col := vp9RowV(pix, off, stride, masks, cols, fwd, thr, lfl); col < cols {
+		c := uint(col)
+		vp9VertRow2(pix, off+8*col, stride, mask16>>c, mask8>>c, mask4>>c, mask4Int>>c, all>>c, cols-col, fwd, thr, lfl[col:])
+	}
+	return true
+}
+
+// vp9PackMasks puts four sixteen-bit masks in one word, m16 lowest.
+func vp9PackMasks(m16, m8, m4, m4Int uint32) uint64 {
+	return uint64(m16) | uint64(m8)<<16 | uint64(m4)<<32 | uint64(m4Int)<<48
+}
+
+// vp9VertRow2 is the loop of VP9LpfVertRow2 over cols block columns, for the
+// targets without a walk in assembly and for the columns that walk hands back:
+// a level outside the table, which panics here, and a blimit of 255, which the
+// reference filters.
+func vp9VertRow2(pix []byte, ss0, stride int, mask16, mask8, mask4, mask4Int, mask uint32, cols, fwd int, thr *[64]VP9Thr, lfl []uint8) {
 	dualOne := uint32(1 | 1<<uint(fwd))
-	ss0 := off
-	for mask := all; mask != 0; mask = (mask &^ dualOne) >> 1 {
+	for ; cols > 0; cols-- {
 		if mask&dualOne != 0 {
 			l0 := &thr[lfl[0]]
 			l1 := &thr[lfl[fwd]]
@@ -136,12 +156,12 @@ func VP9LpfVertRow2(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		}
 		ss0 += 8
 		lfl = lfl[1:]
+		mask >>= 1
 		mask16 >>= 1
 		mask8 >>= 1
 		mask4 >>= 1
 		mask4Int >>= 1
 	}
-	return true
 }
 
 // VP9LpfHorizRow is filter_selectively_horiz: the horizontal edges of one row
@@ -171,7 +191,21 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		return false
 	}
 
-	for mask := all; mask != 0; {
+	col := 0
+	if cols <= 15 { // the packed masks of the walk: a pair reads bit col+1
+		col = vp9RowH(pix, off, stride, vp9PackMasks(mask16, mask8, mask4, mask4Int), cols, thr, lfl)
+	}
+	if col < cols {
+		c := uint(col)
+		vp9HorizRow(pix, off+8*col, stride, mask16>>c, mask8>>c, mask4>>c, mask4Int>>c, thr, lfl[col:])
+	}
+	return true
+}
+
+// vp9HorizRow is the loop of VP9LpfHorizRow, with the role vp9VertRow2 has for
+// the vertical edges.
+func vp9HorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int uint32, thr *[64]VP9Thr, lfl []uint8) {
+	for mask := mask16 | mask8 | mask4 | mask4Int; mask != 0; {
 		count := 1
 		if mask&1 != 0 {
 			level := &thr[lfl[0]]
@@ -231,5 +265,4 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		mask4 >>= uint(count)
 		mask4Int >>= uint(count)
 	}
-	return true
 }

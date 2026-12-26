@@ -39,3 +39,9 @@ func vp9LpfH16x8(pix *byte, stride int, t *VP9Thr)
 
 //go:noescape
 func vp9LpfV16x8(pix *byte, stride int, t *VP9Thr)
+
+//go:noescape
+func vp9LpfRowV(pix *byte, stride int, masks uint64, cols int, thr *VP9Thr, lfl *uint8, fwd int) (col int)
+
+//go:noescape
+func vp9LpfRowH(pix *byte, stride int, masks uint64, cols int, thr *VP9Thr, lfl *uint8) (col int)

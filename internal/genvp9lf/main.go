@@ -29,6 +29,11 @@
 // transposed first (sixteen rows of eight bytes become eight rows of sixteen
 // lines in a stack scratch, twice for the sixteen-wide filter), the same code
 // filters the scratch, and the rows are transposed back.
+//
+// The filters are assembly routines behind two kinds of entry: one kernel per
+// edge, and the two row walks, which run the loops of libvpx's
+// filter_selectively_vert_row2 and filter_selectively_horiz without returning
+// to Go between edges.
 package main
 
 import (
@@ -504,24 +509,17 @@ func (g *gen) transposeOut8(colStart, sc int) {
 }
 
 // thresholds builds the byte vectors of blimit, limit and thresh in X13, X14 and
-// X15 from the VP9Thr (three bytes, in that order) each pointer argument names:
-// one set for all lines, or the first for the low eight and the second for the
-// high eight.
+// X15 from the VP9Thr (three bytes, in that order) at AX, for all lines; the
+// sixteen-line kernels take the high eight lines from the one at CX.
 func (g *gen) thresholds() {
-	if g.eight {
-		g.f("MOVQ t+16(FP), AX")
-	} else {
-		g.f("MOVQ t0+16(FP), AX")
-	}
 	for i := range 3 {
 		g.f("VPBROADCASTB %d(AX), X%d", i, 13+i)
 	}
 	if g.eight {
 		return
 	}
-	g.f("MOVQ t1+24(FP), AX")
 	for i := range 3 {
-		g.f("VPBROADCASTB %d(AX), X0", i)
+		g.f("VPBROADCASTB %d(CX), X0", i)
 		g.f("VPUNPCKLQDQ X0, X%d, X%d", 13+i, 13+i)
 	}
 }
@@ -531,18 +529,52 @@ const (
 	sig8 = "pix *byte, stride int, t *VP9Thr"
 )
 
-func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
-	g.b.Reset()
-	g.vertical, g.level, g.eight = vertical, level, eight
-	g.kmin = -4
-	if level == 16 {
-		g.kmin = -8
-	}
-	frame := 512
-	g.wBase = 0
+// The bodies are routines shared by the per-edge entries and the row walks.
+// They have no frame (a stack-growth prologue would not preserve the registers
+// they are passed): the caller owns the scratch.
+//
+//	DI  q0 of the first line          DX  stride
+//	R14 the scratch, scratchH or scratchV bytes
+//	AX  thresholds of the lines (of the first eight in a dual body)
+//	CX  thresholds of the last eight lines (dual bodies)
+//	horizontal edges: R8 = DI - 8*stride, R9, R10, R11 = 3, 5, 7*stride
+//	vertical edges:   R13 = 3*stride
+//
+// They clobber AX, CX, R12 and the vector registers, the vertical ones R8 to
+// R11 too, and preserve everything else.
+const (
+	scratchH = 512
+	scratchV = 768
+)
+
+func bodyName(vertical bool, level int, eight bool) string {
+	dir, lines := "H", ""
 	if vertical {
-		g.wBase = 256
-		frame = 768
+		dir = "V"
+	}
+	if eight {
+		lines = "x8"
+	}
+	return fmt.Sprintf("vp9Lpf%s%d%sbody<>", dir, level, lines)
+}
+
+// strides sets the stride multiples the bodies of one direction expect.
+func (g *gen) strides(vertical bool) {
+	if vertical {
+		g.f("LEAQ (DX)(DX*2), R13")
+		return
+	}
+	g.f("LEAQ (DX)(DX*2), R9")
+	g.f("LEAQ (DX)(DX*4), R10")
+	g.f("LEAQ (R10)(DX*2), R11")
+}
+
+// entry is the Go-callable kernel of one edge around its body.
+func (g *gen) entry(name string, vertical bool, level int, eight bool) string {
+	g.b.Reset()
+	frame := scratchH
+	if vertical {
+		frame = scratchV
 	}
 	if eight {
 		fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig8)
@@ -553,9 +585,39 @@ func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
 	}
 	g.f("MOVQ pix+0(FP), DI")
 	g.f("MOVQ stride+8(FP), DX")
+	if eight {
+		g.f("MOVQ t+16(FP), AX")
+	} else {
+		g.f("MOVQ t0+16(FP), AX")
+		g.f("MOVQ t1+24(FP), CX")
+	}
 	g.f("MOVQ SP, R14")
+	g.strides(vertical)
+	if !vertical {
+		g.f("LEAQ (DX*8), R12")
+		g.f("MOVQ DI, R8")
+		g.f("SUBQ R12, R8")
+	}
+	g.f("CALL %s(SB)", bodyName(vertical, level, eight))
+	g.f("VZEROUPPER")
+	g.f("RET")
+	g.b.WriteString("\n")
+	return g.b.String()
+}
+
+func (g *gen) body(vertical bool, level int, eight bool) string {
+	g.b.Reset()
+	g.vertical, g.level, g.eight = vertical, level, eight
+	g.kmin = -4
+	if level == 16 {
+		g.kmin = -8
+	}
+	g.wBase = 0
 	if vertical {
-		g.f("LEAQ (DX)(DX*2), R13")
+		g.wBase = 256
+	}
+	fmt.Fprintf(&g.b, "TEXT %s(SB), NOSPLIT, $0-0\n", bodyName(vertical, level, eight))
+	if vertical {
 		switch {
 		case eight:
 			g.transposeIn8(g.kmin, 0)
@@ -568,14 +630,6 @@ func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
 				g.transposeIn(0, 128)
 			}
 		}
-	} else {
-		g.f("LEAQ (DX)(DX*2), R9")
-		g.f("LEAQ (DX)(DX*4), R10")
-		g.f("LEAQ (R10)(DX*2), R11")
-		g.f("MOVQ DX, SI")
-		g.f("SHLQ $3, SI")
-		g.f("MOVQ DI, R8")
-		g.f("SUBQ SI, R8")
 	}
 	g.thresholds()
 	g.core()
@@ -594,9 +648,228 @@ func (g *gen) kernel(name string, vertical bool, level int, eight bool) string {
 		}
 	}
 	g.label("done")
+	g.f("RET")
+	g.b.WriteString("\n")
+	return g.b.String()
+}
+
+// The row walks: filter_selectively_vert_row2 and filter_selectively_horiz over
+// the bodies. The Go caller has proved the footprint of the whole row and the
+// length of lfl. The four masks come packed, sixteen bits each, mask16 lowest:
+// bit col of a field is the block column (the vertical walk has the second row
+// of blocks at bit col+8). A right shift per column lets the low bits of a
+// field reach the top of the one below, never the bits the walk tests.
+//
+// Before it touches a column the walk checks the levels that column uses; on
+// one above 63 or a blimit of 255 it stops and returns the column, which the Go
+// loop takes over (the reference filter, or the index panic). Otherwise it
+// returns a value of at least cols.
+const (
+	sigV = "pix *byte, stride int, masks uint64, cols int, thr *VP9Thr, lfl *uint8, fwd int) (col int"
+	sigH = "pix *byte, stride int, masks uint64, cols int, thr *VP9Thr, lfl *uint8) (col int"
+)
+
+// fields are the bit offsets of the packed masks.
+const (
+	f16 = 16 * iota
+	f8
+	f4
+	f4Int
+)
+
+// thr turns the lfl entry at mem into the address of its thresholds in reg,
+// kept at slot(R14) too, or leaves the walk.
+func (g *gen) thr(mem, reg string, slot int) {
+	g.f("MOVBLZX %s, %s", mem, reg)
+	g.f("CMPL %s, $63", reg)
+	g.f("JHI stop")
+	g.f("LEAQ (%s)(%s*2), %s", reg, reg, reg)
+	g.f("ADDQ thr+32(FP), %s", reg)
+	g.f("CMPB (%s), $0xff", reg)
+	g.f("JEQ stop")
+	g.f("MOVQ %s, %d(R14)", reg, slot)
+}
+
+func (g *gen) walkStart() {
+	g.f("MOVQ pix+0(FP), DI")
+	g.f("MOVQ stride+8(FP), DX")
+	g.f("MOVQ masks+16(FP), BX")
+	g.f("MOVQ SP, R14")
+	g.f("XORL SI, SI")
+}
+
+func (g *gen) walkEnd(ret int) {
+	g.label("stop")
+	g.f("MOVQ SI, col+%d(FP)", ret)
 	g.f("VZEROUPPER")
 	g.f("RET")
 	g.b.WriteString("\n")
+}
+
+func (g *gen) walkV() string {
+	g.b.Reset()
+	const l0, l1 = scratchV, scratchV + 8
+	fmt.Fprintf(&g.b, "// func vp9LpfRowV(%s)\n", sigV)
+	fmt.Fprintf(&g.b, "TEXT ·vp9LpfRowV(SB), 0, $%d-64\n", scratchV+16)
+	g.walkStart()
+	g.strides(true)
+	g.label("column")
+	g.f("CMPQ SI, cols+24(FP)")
+	g.f("JGE stop")
+	g.f("MOVQ $0x0101010101010101, R12") // bits col and col+8 of each mask
+	g.f("TESTQ R12, BX")
+	g.f("JZ next")
+	g.f("MOVQ lfl+40(FP), R8")
+	g.f("ADDQ SI, R8")
+	g.f("MOVQ fwd+48(FP), R9")
+	g.thr("(R8)", "AX", l0)
+	g.thr("(R8)(R9*1)", "CX", l1)
+	for _, e := range []struct{ field, level, dx int }{{f16, 16, 0}, {f8, 8, 0}, {f4, 4, 0}, {f4Int, 4, 4}} {
+		id := fmt.Sprintf("%d", e.field)
+		call := func(eight bool) { g.f("CALL %s(SB)", bodyName(true, e.level, eight)) }
+		g.f("BTQ $%d, BX", e.field)
+		g.f("JCC second%s", id)
+		if e.dx != 0 {
+			g.f("ADDQ $%d, DI", e.dx)
+		}
+		g.f("MOVQ %d(R14), AX", l0)
+		g.f("BTQ $%d, BX", e.field+8)
+		g.f("JCC first%s", id)
+		if e.level == 16 {
+			g.f("MOVQ AX, CX") // vpx_lpf_vertical_16_dual takes one level
+		} else {
+			g.f("MOVQ %d(R14), CX", l1)
+		}
+		call(false)
+		g.f("JMP back%s", id)
+		g.label("first" + id)
+		call(true)
+		g.label("back" + id)
+		if e.dx != 0 {
+			g.f("SUBQ $%d, DI", e.dx)
+		}
+		g.f("JMP end%s", id)
+		g.label("second" + id)
+		g.f("BTQ $%d, BX", e.field+8)
+		g.f("JCC end%s", id)
+		g.f("LEAQ %d(DI)(DX*8), DI", e.dx)
+		g.f("MOVQ %d(R14), AX", l1)
+		call(true)
+		g.f("LEAQ (DX*8), R8")
+		g.f("SUBQ R8, DI")
+		if e.dx != 0 {
+			g.f("SUBQ $%d, DI", e.dx)
+		}
+		g.label("end" + id)
+	}
+	g.label("next")
+	g.f("ADDQ $8, DI")
+	g.f("INCQ SI")
+	g.f("SHRQ $1, BX")
+	g.f("JMP column")
+	g.walkEnd(56)
+	return g.b.String()
+}
+
+func (g *gen) walkH() string {
+	g.b.Reset()
+	const l0, l1 = scratchH, scratchH + 8
+	fmt.Fprintf(&g.b, "// func vp9LpfRowH(%s)\n", sigH)
+	fmt.Fprintf(&g.b, "TEXT ·vp9LpfRowH(SB), 0, $%d-56\n", scratchH+16)
+	call := func(level int, eight bool) {
+		g.f("MOVQ DI, R8")
+		g.f("SUBQ R13, R8")
+		g.f("CALL %s(SB)", bodyName(false, level, eight))
+	}
+	// inner filters the 4-edge four rows down (dx columns on) and comes back.
+	inner := func(dx int, eight bool) {
+		g.f("LEAQ %d(DI)(DX*4), DI", dx)
+		call(4, eight)
+		g.f("LEAQ (DX*4), R8")
+		g.f("SUBQ R8, DI")
+		if dx != 0 {
+			g.f("SUBQ $%d, DI", dx)
+		}
+	}
+	g.walkStart()
+	g.strides(false)
+	g.f("LEAQ (DX*8), R13")
+	g.label("column")
+	g.f("CMPQ SI, cols+24(FP)")
+	g.f("JGE stop")
+	g.f("MOVQ $0x0001000100010001, R12")
+	g.f("TESTQ R12, BX")
+	g.f("JZ next1")
+	g.f("MOVQ lfl+40(FP), R8")
+	g.f("ADDQ SI, R8")
+	g.thr("(R8)", "AX", l0)
+	g.f("BTQ $%d, BX", f16)
+	g.f("JCS edge16")
+	g.f("BTQ $%d, BX", f8)
+	g.f("JCS edge8")
+	g.f("BTQ $%d, BX", f4)
+	g.f("JCS edge4")
+	inner(0, true)
+	g.f("JMP next1")
+
+	g.label("edge16")
+	g.f("BTQ $%d, BX", f16+1)
+	g.f("JCC one16")
+	g.f("MOVQ AX, CX") // vpx_lpf_horizontal_16_dual takes one level
+	call(16, false)
+	g.f("JMP next2")
+	g.label("one16")
+	call(16, true)
+	g.f("JMP next1")
+
+	for _, e := range []struct{ field, level int }{{f8, 8}, {f4, 4}} {
+		g.label(fmt.Sprintf("edge%d", e.level))
+		g.f("BTQ $%d, BX", e.field+1)
+		g.f("JCC one%d", e.level)
+		g.thr("1(R8)", "CX", l1)
+		call(e.level, false)
+		g.f("JMP inner2")
+		g.label(fmt.Sprintf("one%d", e.level))
+		call(e.level, true)
+		g.f("JMP inner1")
+	}
+
+	g.label("inner1")
+	g.f("BTQ $%d, BX", f4Int)
+	g.f("JCC next1")
+	g.f("MOVQ %d(R14), AX", l0)
+	inner(0, true)
+	g.f("JMP next1")
+
+	g.label("inner2")
+	g.f("BTQ $%d, BX", f4Int)
+	g.f("JCC innerSecond")
+	g.f("MOVQ %d(R14), AX", l0)
+	g.f("BTQ $%d, BX", f4Int+1)
+	g.f("JCC innerFirst")
+	g.f("MOVQ %d(R14), CX", l1)
+	inner(0, false)
+	g.f("JMP next2")
+	g.label("innerFirst")
+	inner(0, true)
+	g.f("JMP next2")
+	g.label("innerSecond")
+	g.f("BTQ $%d, BX", f4Int+1)
+	g.f("JCC next2")
+	g.f("MOVQ %d(R14), AX", l1)
+	inner(8, true)
+
+	g.label("next2")
+	g.f("ADDQ $16, DI")
+	g.f("ADDQ $2, SI")
+	g.f("SHRQ $2, BX")
+	g.f("JMP column")
+	g.label("next1")
+	g.f("ADDQ $8, DI")
+	g.f("INCQ SI")
+	g.f("SHRQ $1, BX")
+	g.f("JMP column")
+	g.walkEnd(48)
 	return g.b.String()
 }
 
@@ -627,29 +900,24 @@ func generate() (string, string) {
 	t.WriteString(header)
 	t.WriteString("//go:build amd64 && !purego\n\npackage lf\n\n")
 	g := &gen{}
-	for _, level := range []int{4, 8, 16} {
-		for _, vertical := range []bool{false, true} {
-			dir := "H"
-			if vertical {
-				dir = "V"
+	// The dual edges, then the single ones: eight lines, one set of thresholds.
+	for _, eight := range []bool{false, true} {
+		for _, level := range []int{4, 8, 16} {
+			for _, vertical := range []bool{false, true} {
+				name, args := strings.TrimSuffix(bodyName(vertical, level, eight), "body<>"), sig
+				if eight {
+					args = sig8
+				}
+				s.WriteString(g.body(vertical, level, eight))
+				s.WriteString(g.entry(name, vertical, level, eight))
+				fmt.Fprintf(&t, "//go:noescape\nfunc %s(%s)\n\n", name, args)
 			}
-			name := fmt.Sprintf("vp9Lpf%s%d", dir, level)
-			s.WriteString(g.kernel(name, vertical, level, false))
-			fmt.Fprintf(&t, "//go:noescape\nfunc %s(%s)\n\n", name, sig)
 		}
 	}
-	// The single edges: eight lines, one set of thresholds.
-	for _, level := range []int{4, 8, 16} {
-		for _, vertical := range []bool{false, true} {
-			dir := "H"
-			if vertical {
-				dir = "V"
-			}
-			name := fmt.Sprintf("vp9Lpf%s%dx8", dir, level)
-			s.WriteString(g.kernel(name, vertical, level, true))
-			fmt.Fprintf(&t, "//go:noescape\nfunc %s(%s)\n\n", name, sig8)
-		}
-	}
+	s.WriteString(g.walkV())
+	s.WriteString(g.walkH())
+	fmt.Fprintf(&t, "//go:noescape\nfunc vp9LpfRowV(%s)\n\n", sigV)
+	fmt.Fprintf(&t, "//go:noescape\nfunc vp9LpfRowH(%s)\n\n", sigH)
 	return s.String(), strings.TrimRight(t.String(), "\n") + "\n"
 }
 

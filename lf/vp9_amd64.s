@@ -48,28 +48,15 @@ DATA lfw8<>+16(SB)/8, $0x0008000800080008
 DATA lfw8<>+24(SB)/8, $0x0008000800080008
 GLOBL lfw8<>(SB), RODATA|NOPTR, $32
 
-// func vp9LpfH4(pix *byte, stride int, t0, t1 *VP9Thr)
-TEXT ·vp9LpfH4(SB), 0, $512-32
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R9
-	LEAQ (DX)(DX*4), R10
-	LEAQ (R10)(DX*2), R11
-	MOVQ DX, SI
-	SHLQ $3, SI
-	MOVQ DI, R8
-	SUBQ SI, R8
-	MOVQ t0+16(FP), AX
+TEXT vp9LpfH4body<>(SB), NOSPLIT, $0-0
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
-	MOVQ t1+24(FP), AX
-	VPBROADCASTB 0(AX), X0
+	VPBROADCASTB 0(CX), X0
 	VPUNPCKLQDQ X0, X13, X13
-	VPBROADCASTB 1(AX), X0
+	VPBROADCASTB 1(CX), X0
 	VPUNPCKLQDQ X0, X14, X14
-	VPBROADCASTB 2(AX), X0
+	VPBROADCASTB 2(CX), X0
 	VPUNPCKLQDQ X0, X15, X15
 	VMOVDQU (R8)(DX*4), X0
 	VMOVDQU (R8)(R10*1), X1
@@ -163,15 +150,26 @@ TEXT ·vp9LpfH4(SB), 0, $512-32
 	VMOVDQU X4, (DI)
 	VMOVDQU X5, (DI)(DX*1)
 done:
+	RET
+
+// func vp9LpfH4(pix *byte, stride int, t0, t1 *VP9Thr)
+TEXT ·vp9LpfH4(SB), 0, $512-32
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t0+16(FP), AX
+	MOVQ t1+24(FP), CX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R9
+	LEAQ (DX)(DX*4), R10
+	LEAQ (R10)(DX*2), R11
+	LEAQ (DX*8), R12
+	MOVQ DI, R8
+	SUBQ R12, R8
+	CALL vp9LpfH4body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfV4(pix *byte, stride int, t0, t1 *VP9Thr)
-TEXT ·vp9LpfV4(SB), 0, $768-32
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R13
+TEXT vp9LpfV4body<>(SB), NOSPLIT, $0-0
 	LEAQ -4(DI), R8
 	LEAQ (R8)(DX*4), R9
 	LEAQ (R9)(DX*4), R10
@@ -232,16 +230,14 @@ TEXT ·vp9LpfV4(SB), 0, $768-32
 	VMOVDQU X3, 80(R14)
 	VMOVDQU X7, 96(R14)
 	VMOVDQU X8, 112(R14)
-	MOVQ t0+16(FP), AX
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
-	MOVQ t1+24(FP), AX
-	VPBROADCASTB 0(AX), X0
+	VPBROADCASTB 0(CX), X0
 	VPUNPCKLQDQ X0, X13, X13
-	VPBROADCASTB 1(AX), X0
+	VPBROADCASTB 1(CX), X0
 	VPUNPCKLQDQ X0, X14, X14
-	VPBROADCASTB 2(AX), X0
+	VPBROADCASTB 2(CX), X0
 	VPUNPCKLQDQ X0, X15, X15
 	VMOVDQU 0(R14), X0
 	VMOVDQU 16(R14), X1
@@ -387,31 +383,29 @@ TEXT ·vp9LpfV4(SB), 0, $768-32
 	VMOVQ X0, (R11)(DX*2)
 	VPEXTRQ $1, X0, (R11)(R13*1)
 done:
+	RET
+
+// func vp9LpfV4(pix *byte, stride int, t0, t1 *VP9Thr)
+TEXT ·vp9LpfV4(SB), 0, $768-32
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t0+16(FP), AX
+	MOVQ t1+24(FP), CX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R13
+	CALL vp9LpfV4body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfH8(pix *byte, stride int, t0, t1 *VP9Thr)
-TEXT ·vp9LpfH8(SB), 0, $512-32
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R9
-	LEAQ (DX)(DX*4), R10
-	LEAQ (R10)(DX*2), R11
-	MOVQ DX, SI
-	SHLQ $3, SI
-	MOVQ DI, R8
-	SUBQ SI, R8
-	MOVQ t0+16(FP), AX
+TEXT vp9LpfH8body<>(SB), NOSPLIT, $0-0
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
-	MOVQ t1+24(FP), AX
-	VPBROADCASTB 0(AX), X0
+	VPBROADCASTB 0(CX), X0
 	VPUNPCKLQDQ X0, X13, X13
-	VPBROADCASTB 1(AX), X0
+	VPBROADCASTB 1(CX), X0
 	VPUNPCKLQDQ X0, X14, X14
-	VPBROADCASTB 2(AX), X0
+	VPBROADCASTB 2(CX), X0
 	VPUNPCKLQDQ X0, X15, X15
 	VMOVDQU (R8)(DX*4), X0
 	VMOVDQU (R8)(R10*1), X1
@@ -599,15 +593,26 @@ store:
 	VMOVDQU X5, (DI)(DX*1)
 	VMOVDQU X6, (DI)(DX*2)
 done:
+	RET
+
+// func vp9LpfH8(pix *byte, stride int, t0, t1 *VP9Thr)
+TEXT ·vp9LpfH8(SB), 0, $512-32
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t0+16(FP), AX
+	MOVQ t1+24(FP), CX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R9
+	LEAQ (DX)(DX*4), R10
+	LEAQ (R10)(DX*2), R11
+	LEAQ (DX*8), R12
+	MOVQ DI, R8
+	SUBQ R12, R8
+	CALL vp9LpfH8body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfV8(pix *byte, stride int, t0, t1 *VP9Thr)
-TEXT ·vp9LpfV8(SB), 0, $768-32
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R13
+TEXT vp9LpfV8body<>(SB), NOSPLIT, $0-0
 	LEAQ -4(DI), R8
 	LEAQ (R8)(DX*4), R9
 	LEAQ (R9)(DX*4), R10
@@ -668,16 +673,14 @@ TEXT ·vp9LpfV8(SB), 0, $768-32
 	VMOVDQU X3, 80(R14)
 	VMOVDQU X7, 96(R14)
 	VMOVDQU X8, 112(R14)
-	MOVQ t0+16(FP), AX
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
-	MOVQ t1+24(FP), AX
-	VPBROADCASTB 0(AX), X0
+	VPBROADCASTB 0(CX), X0
 	VPUNPCKLQDQ X0, X13, X13
-	VPBROADCASTB 1(AX), X0
+	VPBROADCASTB 1(CX), X0
 	VPUNPCKLQDQ X0, X14, X14
-	VPBROADCASTB 2(AX), X0
+	VPBROADCASTB 2(CX), X0
 	VPUNPCKLQDQ X0, X15, X15
 	VMOVDQU 0(R14), X0
 	VMOVDQU 16(R14), X1
@@ -917,31 +920,29 @@ store:
 	VMOVQ X0, (R11)(DX*2)
 	VPEXTRQ $1, X0, (R11)(R13*1)
 done:
+	RET
+
+// func vp9LpfV8(pix *byte, stride int, t0, t1 *VP9Thr)
+TEXT ·vp9LpfV8(SB), 0, $768-32
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t0+16(FP), AX
+	MOVQ t1+24(FP), CX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R13
+	CALL vp9LpfV8body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfH16(pix *byte, stride int, t0, t1 *VP9Thr)
-TEXT ·vp9LpfH16(SB), 0, $512-32
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R9
-	LEAQ (DX)(DX*4), R10
-	LEAQ (R10)(DX*2), R11
-	MOVQ DX, SI
-	SHLQ $3, SI
-	MOVQ DI, R8
-	SUBQ SI, R8
-	MOVQ t0+16(FP), AX
+TEXT vp9LpfH16body<>(SB), NOSPLIT, $0-0
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
-	MOVQ t1+24(FP), AX
-	VPBROADCASTB 0(AX), X0
+	VPBROADCASTB 0(CX), X0
 	VPUNPCKLQDQ X0, X13, X13
-	VPBROADCASTB 1(AX), X0
+	VPBROADCASTB 1(CX), X0
 	VPUNPCKLQDQ X0, X14, X14
-	VPBROADCASTB 2(AX), X0
+	VPBROADCASTB 2(CX), X0
 	VPUNPCKLQDQ X0, X15, X15
 	VMOVDQU (R8)(DX*4), X0
 	VMOVDQU (R8)(R10*1), X1
@@ -1334,15 +1335,26 @@ store:
 	VMOVDQU X5, (DI)(DX*1)
 	VMOVDQU X6, (DI)(DX*2)
 done:
+	RET
+
+// func vp9LpfH16(pix *byte, stride int, t0, t1 *VP9Thr)
+TEXT ·vp9LpfH16(SB), 0, $512-32
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t0+16(FP), AX
+	MOVQ t1+24(FP), CX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R9
+	LEAQ (DX)(DX*4), R10
+	LEAQ (R10)(DX*2), R11
+	LEAQ (DX*8), R12
+	MOVQ DI, R8
+	SUBQ R12, R8
+	CALL vp9LpfH16body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfV16(pix *byte, stride int, t0, t1 *VP9Thr)
-TEXT ·vp9LpfV16(SB), 0, $768-32
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R13
+TEXT vp9LpfV16body<>(SB), NOSPLIT, $0-0
 	LEAQ -8(DI), R8
 	LEAQ (R8)(DX*4), R9
 	LEAQ (R9)(DX*4), R10
@@ -1463,16 +1475,14 @@ TEXT ·vp9LpfV16(SB), 0, $768-32
 	VMOVDQU X3, 208(R14)
 	VMOVDQU X7, 224(R14)
 	VMOVDQU X8, 240(R14)
-	MOVQ t0+16(FP), AX
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
-	MOVQ t1+24(FP), AX
-	VPBROADCASTB 0(AX), X0
+	VPBROADCASTB 0(CX), X0
 	VPUNPCKLQDQ X0, X13, X13
-	VPBROADCASTB 1(AX), X0
+	VPBROADCASTB 1(CX), X0
 	VPUNPCKLQDQ X0, X14, X14
-	VPBROADCASTB 2(AX), X0
+	VPBROADCASTB 2(CX), X0
 	VPUNPCKLQDQ X0, X15, X15
 	VMOVDQU 64(R14), X0
 	VMOVDQU 80(R14), X1
@@ -1969,22 +1979,21 @@ store:
 	VMOVQ X0, (R11)(DX*2)
 	VPEXTRQ $1, X0, (R11)(R13*1)
 done:
+	RET
+
+// func vp9LpfV16(pix *byte, stride int, t0, t1 *VP9Thr)
+TEXT ·vp9LpfV16(SB), 0, $768-32
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t0+16(FP), AX
+	MOVQ t1+24(FP), CX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R13
+	CALL vp9LpfV16body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfH4x8(pix *byte, stride int, t *VP9Thr)
-TEXT ·vp9LpfH4x8(SB), 0, $512-24
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R9
-	LEAQ (DX)(DX*4), R10
-	LEAQ (R10)(DX*2), R11
-	MOVQ DX, SI
-	SHLQ $3, SI
-	MOVQ DI, R8
-	SUBQ SI, R8
-	MOVQ t+16(FP), AX
+TEXT vp9LpfH4x8body<>(SB), NOSPLIT, $0-0
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
@@ -2081,15 +2090,25 @@ TEXT ·vp9LpfH4x8(SB), 0, $512-24
 	VMOVQ X4, (DI)
 	VMOVQ X5, (DI)(DX*1)
 done:
+	RET
+
+// func vp9LpfH4x8(pix *byte, stride int, t *VP9Thr)
+TEXT ·vp9LpfH4x8(SB), 0, $512-24
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t+16(FP), AX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R9
+	LEAQ (DX)(DX*4), R10
+	LEAQ (R10)(DX*2), R11
+	LEAQ (DX*8), R12
+	MOVQ DI, R8
+	SUBQ R12, R8
+	CALL vp9LpfH4x8body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfV4x8(pix *byte, stride int, t *VP9Thr)
-TEXT ·vp9LpfV4x8(SB), 0, $768-24
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R13
+TEXT vp9LpfV4x8body<>(SB), NOSPLIT, $0-0
 	LEAQ -4(DI), R8
 	LEAQ (R8)(DX*4), R9
 	VMOVQ (R8), X0
@@ -2116,7 +2135,6 @@ TEXT ·vp9LpfV4x8(SB), 0, $768-24
 	VMOVDQU X5, 16(R14)
 	VMOVDQU X6, 32(R14)
 	VMOVDQU X7, 48(R14)
-	MOVQ t+16(FP), AX
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
@@ -2243,22 +2261,20 @@ TEXT ·vp9LpfV4x8(SB), 0, $768-24
 	VMOVQ X7, (R9)(DX*2)
 	VMOVHPS X7, (R9)(R13*1)
 done:
+	RET
+
+// func vp9LpfV4x8(pix *byte, stride int, t *VP9Thr)
+TEXT ·vp9LpfV4x8(SB), 0, $768-24
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t+16(FP), AX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R13
+	CALL vp9LpfV4x8body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfH8x8(pix *byte, stride int, t *VP9Thr)
-TEXT ·vp9LpfH8x8(SB), 0, $512-24
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R9
-	LEAQ (DX)(DX*4), R10
-	LEAQ (R10)(DX*2), R11
-	MOVQ DX, SI
-	SHLQ $3, SI
-	MOVQ DI, R8
-	SUBQ SI, R8
-	MOVQ t+16(FP), AX
+TEXT vp9LpfH8x8body<>(SB), NOSPLIT, $0-0
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
@@ -2450,15 +2466,25 @@ store:
 	VMOVQ X5, (DI)(DX*1)
 	VMOVQ X6, (DI)(DX*2)
 done:
+	RET
+
+// func vp9LpfH8x8(pix *byte, stride int, t *VP9Thr)
+TEXT ·vp9LpfH8x8(SB), 0, $512-24
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t+16(FP), AX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R9
+	LEAQ (DX)(DX*4), R10
+	LEAQ (R10)(DX*2), R11
+	LEAQ (DX*8), R12
+	MOVQ DI, R8
+	SUBQ R12, R8
+	CALL vp9LpfH8x8body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfV8x8(pix *byte, stride int, t *VP9Thr)
-TEXT ·vp9LpfV8x8(SB), 0, $768-24
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R13
+TEXT vp9LpfV8x8body<>(SB), NOSPLIT, $0-0
 	LEAQ -4(DI), R8
 	LEAQ (R8)(DX*4), R9
 	VMOVQ (R8), X0
@@ -2485,7 +2511,6 @@ TEXT ·vp9LpfV8x8(SB), 0, $768-24
 	VMOVDQU X5, 16(R14)
 	VMOVDQU X6, 32(R14)
 	VMOVDQU X7, 48(R14)
-	MOVQ t+16(FP), AX
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
@@ -2707,22 +2732,20 @@ store:
 	VMOVQ X7, (R9)(DX*2)
 	VMOVHPS X7, (R9)(R13*1)
 done:
+	RET
+
+// func vp9LpfV8x8(pix *byte, stride int, t *VP9Thr)
+TEXT ·vp9LpfV8x8(SB), 0, $768-24
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t+16(FP), AX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R13
+	CALL vp9LpfV8x8body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfH16x8(pix *byte, stride int, t *VP9Thr)
-TEXT ·vp9LpfH16x8(SB), 0, $512-24
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R9
-	LEAQ (DX)(DX*4), R10
-	LEAQ (R10)(DX*2), R11
-	MOVQ DX, SI
-	SHLQ $3, SI
-	MOVQ DI, R8
-	SUBQ SI, R8
-	MOVQ t+16(FP), AX
+TEXT vp9LpfH16x8body<>(SB), NOSPLIT, $0-0
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
@@ -3120,15 +3143,25 @@ store:
 	VMOVQ X5, (DI)(DX*1)
 	VMOVQ X6, (DI)(DX*2)
 done:
+	RET
+
+// func vp9LpfH16x8(pix *byte, stride int, t *VP9Thr)
+TEXT ·vp9LpfH16x8(SB), 0, $512-24
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t+16(FP), AX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R9
+	LEAQ (DX)(DX*4), R10
+	LEAQ (R10)(DX*2), R11
+	LEAQ (DX*8), R12
+	MOVQ DI, R8
+	SUBQ R12, R8
+	CALL vp9LpfH16x8body<>(SB)
 	VZEROUPPER
 	RET
 
-// func vp9LpfV16x8(pix *byte, stride int, t *VP9Thr)
-TEXT ·vp9LpfV16x8(SB), 0, $768-24
-	MOVQ pix+0(FP), DI
-	MOVQ stride+8(FP), DX
-	MOVQ SP, R14
-	LEAQ (DX)(DX*2), R13
+TEXT vp9LpfV16x8body<>(SB), NOSPLIT, $0-0
 	LEAQ -8(DI), R8
 	LEAQ (R8)(DX*4), R9
 	VMOVQ (R8), X0
@@ -3181,7 +3214,6 @@ TEXT ·vp9LpfV16x8(SB), 0, $768-24
 	VMOVDQU X5, 80(R14)
 	VMOVDQU X6, 96(R14)
 	VMOVDQU X7, 112(R14)
-	MOVQ t+16(FP), AX
 	VPBROADCASTB 0(AX), X13
 	VPBROADCASTB 1(AX), X14
 	VPBROADCASTB 2(AX), X15
@@ -3639,6 +3671,298 @@ store:
 	VMOVQ X7, (R9)(DX*2)
 	VMOVHPS X7, (R9)(R13*1)
 done:
+	RET
+
+// func vp9LpfV16x8(pix *byte, stride int, t *VP9Thr)
+TEXT ·vp9LpfV16x8(SB), 0, $768-24
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ t+16(FP), AX
+	MOVQ SP, R14
+	LEAQ (DX)(DX*2), R13
+	CALL vp9LpfV16x8body<>(SB)
+	VZEROUPPER
+	RET
+
+// func vp9LpfRowV(pix *byte, stride int, masks uint64, cols int, thr *VP9Thr, lfl *uint8, fwd int) (col int)
+TEXT ·vp9LpfRowV(SB), 0, $784-64
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ masks+16(FP), BX
+	MOVQ SP, R14
+	XORL SI, SI
+	LEAQ (DX)(DX*2), R13
+column:
+	CMPQ SI, cols+24(FP)
+	JGE stop
+	MOVQ $0x0101010101010101, R12
+	TESTQ R12, BX
+	JZ next
+	MOVQ lfl+40(FP), R8
+	ADDQ SI, R8
+	MOVQ fwd+48(FP), R9
+	MOVBLZX (R8), AX
+	CMPL AX, $63
+	JHI stop
+	LEAQ (AX)(AX*2), AX
+	ADDQ thr+32(FP), AX
+	CMPB (AX), $0xff
+	JEQ stop
+	MOVQ AX, 768(R14)
+	MOVBLZX (R8)(R9*1), CX
+	CMPL CX, $63
+	JHI stop
+	LEAQ (CX)(CX*2), CX
+	ADDQ thr+32(FP), CX
+	CMPB (CX), $0xff
+	JEQ stop
+	MOVQ CX, 776(R14)
+	BTQ $0, BX
+	JCC second0
+	MOVQ 768(R14), AX
+	BTQ $8, BX
+	JCC first0
+	MOVQ AX, CX
+	CALL vp9LpfV16body<>(SB)
+	JMP back0
+first0:
+	CALL vp9LpfV16x8body<>(SB)
+back0:
+	JMP end0
+second0:
+	BTQ $8, BX
+	JCC end0
+	LEAQ 0(DI)(DX*8), DI
+	MOVQ 776(R14), AX
+	CALL vp9LpfV16x8body<>(SB)
+	LEAQ (DX*8), R8
+	SUBQ R8, DI
+end0:
+	BTQ $16, BX
+	JCC second16
+	MOVQ 768(R14), AX
+	BTQ $24, BX
+	JCC first16
+	MOVQ 776(R14), CX
+	CALL vp9LpfV8body<>(SB)
+	JMP back16
+first16:
+	CALL vp9LpfV8x8body<>(SB)
+back16:
+	JMP end16
+second16:
+	BTQ $24, BX
+	JCC end16
+	LEAQ 0(DI)(DX*8), DI
+	MOVQ 776(R14), AX
+	CALL vp9LpfV8x8body<>(SB)
+	LEAQ (DX*8), R8
+	SUBQ R8, DI
+end16:
+	BTQ $32, BX
+	JCC second32
+	MOVQ 768(R14), AX
+	BTQ $40, BX
+	JCC first32
+	MOVQ 776(R14), CX
+	CALL vp9LpfV4body<>(SB)
+	JMP back32
+first32:
+	CALL vp9LpfV4x8body<>(SB)
+back32:
+	JMP end32
+second32:
+	BTQ $40, BX
+	JCC end32
+	LEAQ 0(DI)(DX*8), DI
+	MOVQ 776(R14), AX
+	CALL vp9LpfV4x8body<>(SB)
+	LEAQ (DX*8), R8
+	SUBQ R8, DI
+end32:
+	BTQ $48, BX
+	JCC second48
+	ADDQ $4, DI
+	MOVQ 768(R14), AX
+	BTQ $56, BX
+	JCC first48
+	MOVQ 776(R14), CX
+	CALL vp9LpfV4body<>(SB)
+	JMP back48
+first48:
+	CALL vp9LpfV4x8body<>(SB)
+back48:
+	SUBQ $4, DI
+	JMP end48
+second48:
+	BTQ $56, BX
+	JCC end48
+	LEAQ 4(DI)(DX*8), DI
+	MOVQ 776(R14), AX
+	CALL vp9LpfV4x8body<>(SB)
+	LEAQ (DX*8), R8
+	SUBQ R8, DI
+	SUBQ $4, DI
+end48:
+next:
+	ADDQ $8, DI
+	INCQ SI
+	SHRQ $1, BX
+	JMP column
+stop:
+	MOVQ SI, col+56(FP)
+	VZEROUPPER
+	RET
+
+// func vp9LpfRowH(pix *byte, stride int, masks uint64, cols int, thr *VP9Thr, lfl *uint8) (col int)
+TEXT ·vp9LpfRowH(SB), 0, $528-56
+	MOVQ pix+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ masks+16(FP), BX
+	MOVQ SP, R14
+	XORL SI, SI
+	LEAQ (DX)(DX*2), R9
+	LEAQ (DX)(DX*4), R10
+	LEAQ (R10)(DX*2), R11
+	LEAQ (DX*8), R13
+column:
+	CMPQ SI, cols+24(FP)
+	JGE stop
+	MOVQ $0x0001000100010001, R12
+	TESTQ R12, BX
+	JZ next1
+	MOVQ lfl+40(FP), R8
+	ADDQ SI, R8
+	MOVBLZX (R8), AX
+	CMPL AX, $63
+	JHI stop
+	LEAQ (AX)(AX*2), AX
+	ADDQ thr+32(FP), AX
+	CMPB (AX), $0xff
+	JEQ stop
+	MOVQ AX, 512(R14)
+	BTQ $0, BX
+	JCS edge16
+	BTQ $16, BX
+	JCS edge8
+	BTQ $32, BX
+	JCS edge4
+	LEAQ 0(DI)(DX*4), DI
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH4x8body<>(SB)
+	LEAQ (DX*4), R8
+	SUBQ R8, DI
+	JMP next1
+edge16:
+	BTQ $1, BX
+	JCC one16
+	MOVQ AX, CX
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH16body<>(SB)
+	JMP next2
+one16:
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH16x8body<>(SB)
+	JMP next1
+edge8:
+	BTQ $17, BX
+	JCC one8
+	MOVBLZX 1(R8), CX
+	CMPL CX, $63
+	JHI stop
+	LEAQ (CX)(CX*2), CX
+	ADDQ thr+32(FP), CX
+	CMPB (CX), $0xff
+	JEQ stop
+	MOVQ CX, 520(R14)
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH8body<>(SB)
+	JMP inner2
+one8:
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH8x8body<>(SB)
+	JMP inner1
+edge4:
+	BTQ $33, BX
+	JCC one4
+	MOVBLZX 1(R8), CX
+	CMPL CX, $63
+	JHI stop
+	LEAQ (CX)(CX*2), CX
+	ADDQ thr+32(FP), CX
+	CMPB (CX), $0xff
+	JEQ stop
+	MOVQ CX, 520(R14)
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH4body<>(SB)
+	JMP inner2
+one4:
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH4x8body<>(SB)
+	JMP inner1
+inner1:
+	BTQ $48, BX
+	JCC next1
+	MOVQ 512(R14), AX
+	LEAQ 0(DI)(DX*4), DI
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH4x8body<>(SB)
+	LEAQ (DX*4), R8
+	SUBQ R8, DI
+	JMP next1
+inner2:
+	BTQ $48, BX
+	JCC innerSecond
+	MOVQ 512(R14), AX
+	BTQ $49, BX
+	JCC innerFirst
+	MOVQ 520(R14), CX
+	LEAQ 0(DI)(DX*4), DI
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH4body<>(SB)
+	LEAQ (DX*4), R8
+	SUBQ R8, DI
+	JMP next2
+innerFirst:
+	LEAQ 0(DI)(DX*4), DI
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH4x8body<>(SB)
+	LEAQ (DX*4), R8
+	SUBQ R8, DI
+	JMP next2
+innerSecond:
+	BTQ $49, BX
+	JCC next2
+	MOVQ 520(R14), AX
+	LEAQ 8(DI)(DX*4), DI
+	MOVQ DI, R8
+	SUBQ R13, R8
+	CALL vp9LpfH4x8body<>(SB)
+	LEAQ (DX*4), R8
+	SUBQ R8, DI
+	SUBQ $8, DI
+next2:
+	ADDQ $16, DI
+	ADDQ $2, SI
+	SHRQ $2, BX
+	JMP column
+next1:
+	ADDQ $8, DI
+	INCQ SI
+	SHRQ $1, BX
+	JMP column
+stop:
+	MOVQ SI, col+48(FP)
 	VZEROUPPER
 	RET
 

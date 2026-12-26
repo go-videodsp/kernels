@@ -20,6 +20,24 @@ func init() { vp9AVX2 = cpu.HasAVX2 }
 // reference here).
 func vp9Accel() bool { return vp9AVX2 }
 
+// vp9RowV and vp9RowH walk a row in assembly (see internal/genvp9lf) and return
+// the first block column they left to the caller, cols or more when none. The
+// caller has proved the footprint of the row and the length of lfl, and passes
+// at least one column.
+func vp9RowV(pix []byte, off, stride int, masks uint64, cols, fwd int, thr *[64]VP9Thr, lfl []uint8) int {
+	if !vp9AVX2 {
+		return 0
+	}
+	return vp9LpfRowV(&pix[off], stride, masks, cols, &thr[0], &lfl[0], fwd)
+}
+
+func vp9RowH(pix []byte, off, stride int, masks uint64, cols int, thr *[64]VP9Thr, lfl []uint8) int {
+	if !vp9AVX2 {
+		return 0
+	}
+	return vp9LpfRowH(&pix[off], stride, masks, cols, &thr[0], &lfl[0])
+}
+
 func vp9Edge8(pix []byte, off, stride int, vertical bool, level vp9Level, t *VP9Thr) {
 	if !vp9AVX2 || t.Mblim == 255 {
 		vp9RefEdge(pix, off, stride, vertical, level, 8, t.v(), t.v())
