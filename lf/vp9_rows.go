@@ -31,7 +31,8 @@ func vp9RowsOK() bool { return (vp9Accel() || vp9RowsForce) && !vp9RowsOff }
 
 // VP9Thr is one filter level of libvpx's loop_filter_info_n: mblim (the
 // blimit of the block edges, blim of the inner ones is the same value here),
-// lim and hev_thr.
+// lim and hev_thr. The amd64 kernels read the three bytes in this order through
+// a pointer (TestVP9ThrLayout).
 type VP9Thr struct{ Mblim, Lim, HevThr uint8 }
 
 func (t *VP9Thr) v() vp9Thr { return vp9Thr{t.Mblim, t.Lim, t.HevThr} }
@@ -88,12 +89,32 @@ func VP9LpfVertRow2(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		return false
 	}
 
+	masks := vp9PackMasks(m16, mask8&cutoff, mask4&cutoff, mask4Int&cutoff)
+	if narrow { // the second row of blocks sits at bit 8 for the walk
+		masks = masks&0x000f000f000f000f | masks&0x00f000f000f000f0<<4
+	}
+	if col := vp9RowV(pix, off, stride, masks, cols, fwd, thr, lfl); col < cols {
+		c := uint(col)
+		vp9VertRow2(pix, off+8*col, stride, mask16>>c, mask8>>c, mask4>>c, mask4Int>>c, all>>c, cols-col, fwd, thr, lfl[col:])
+	}
+	return true
+}
+
+// vp9PackMasks puts four sixteen-bit masks in one word, m16 lowest.
+func vp9PackMasks(m16, m8, m4, m4Int uint32) uint64 {
+	return uint64(m16) | uint64(m8)<<16 | uint64(m4)<<32 | uint64(m4Int)<<48
+}
+
+// vp9VertRow2 is the loop of VP9LpfVertRow2 over cols block columns, for the
+// targets without a walk in assembly and for the columns that walk hands back:
+// a level outside the table, which panics here, and a blimit of 255, which the
+// reference filters.
+func vp9VertRow2(pix []byte, ss0, stride int, mask16, mask8, mask4, mask4Int, mask uint32, cols, fwd int, thr *[64]VP9Thr, lfl []uint8) {
 	dualOne := uint32(1 | 1<<uint(fwd))
-	ss0 := off
-	for mask := all; mask != 0; mask = (mask &^ dualOne) >> 1 {
+	for ; cols > 0; cols-- {
 		if mask&dualOne != 0 {
-			l0 := thr[lfl[0]].v()
-			l1 := thr[lfl[fwd]].v()
+			l0 := &thr[lfl[0]]
+			l1 := &thr[lfl[fwd]]
 			ss1 := ss0 + 8*stride
 
 			if mask16&dualOne != 0 {
@@ -135,12 +156,12 @@ func VP9LpfVertRow2(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		}
 		ss0 += 8
 		lfl = lfl[1:]
+		mask >>= 1
 		mask16 >>= 1
 		mask8 >>= 1
 		mask4 >>= 1
 		mask4Int >>= 1
 	}
-	return true
 }
 
 // VP9LpfHorizRow is filter_selectively_horiz: the horizontal edges of one row
@@ -170,10 +191,24 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		return false
 	}
 
-	for mask := all; mask != 0; {
+	col := 0
+	if cols <= 15 { // the packed masks of the walk: a pair reads bit col+1
+		col = vp9RowH(pix, off, stride, vp9PackMasks(mask16, mask8, mask4, mask4Int), cols, thr, lfl)
+	}
+	if col < cols {
+		c := uint(col)
+		vp9HorizRow(pix, off+8*col, stride, mask16>>c, mask8>>c, mask4>>c, mask4Int>>c, thr, lfl[col:])
+	}
+	return true
+}
+
+// vp9HorizRow is the loop of VP9LpfHorizRow, with the role vp9VertRow2 has for
+// the vertical edges.
+func vp9HorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int uint32, thr *[64]VP9Thr, lfl []uint8) {
+	for mask := mask16 | mask8 | mask4 | mask4Int; mask != 0; {
 		count := 1
 		if mask&1 != 0 {
-			level := thr[lfl[0]].v()
+			level := &thr[lfl[0]]
 			switch {
 			case mask16&1 != 0:
 				if mask16&3 == 3 {
@@ -184,7 +219,7 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 				}
 			case mask8&1 != 0:
 				if mask8&3 == 3 {
-					next := thr[lfl[1]].v()
+					next := &thr[lfl[1]]
 					vp9Edge(pix, off, stride, false, vp9L8, level, next)
 					if mask4Int&3 == 3 {
 						vp9Edge(pix, off+4*stride, stride, false, vp9L4, level, next)
@@ -202,7 +237,7 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 				}
 			case mask4&1 != 0:
 				if mask4&3 == 3 {
-					next := thr[lfl[1]].v()
+					next := &thr[lfl[1]]
 					vp9Edge(pix, off, stride, false, vp9L4, level, next)
 					if mask4Int&3 == 3 {
 						vp9Edge(pix, off+4*stride, stride, false, vp9L4, level, next)
@@ -230,5 +265,4 @@ func VP9LpfHorizRow(pix []byte, off, stride int, mask16, mask8, mask4, mask4Int 
 		mask4 >>= uint(count)
 		mask4Int >>= uint(count)
 	}
-	return true
 }
