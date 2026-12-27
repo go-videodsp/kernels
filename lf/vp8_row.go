@@ -50,9 +50,13 @@ type VP8MBFilter struct {
 // does not fit its slice is refused even where the edges' own footprints would
 // fit. VP8FilterRow panics, before touching a plane, when a window does not
 // fit, when yStride < 16*len(mbs) or uvStride < 8*len(mbs) (the macroblocks
-// would overlap), when the U and V windows share memory, or when Edges has an
-// unknown bit. It returns without looking at the planes when no macroblock has
-// an edge to filter.
+// would overlap), when the address ranges of the U and V windows, first sample
+// to last, cross, or when Edges has an unknown bit. The ranges are what is
+// compared, not the samples: U and V interleaved row by row in one buffer are
+// refused although they share no sample. A Y window that overlaps U or V is not
+// detected; every access still stays inside the windows, but the samples are
+// unspecified. VP8FilterRow returns without looking at the planes when no
+// macroblock has an edge to filter.
 func VP8FilterRow(y, u, v []byte, yOff, uOff, vOff, yStride, uvStride int, mbs []VP8MBFilter) {
 	var union VP8Edges
 	for i := range mbs {
@@ -85,7 +89,7 @@ func VP8FilterRow(y, u, v []byte, yOff, uOff, vOff, yStride, uvStride int, mbs [
 	pu := uintptr(unsafe.Pointer(unsafe.SliceData(u)))
 	pv := uintptr(unsafe.Pointer(unsafe.SliceData(v)))
 	if pu+uintptr(u0) <= pv+uintptr(v1) && pv+uintptr(v0) <= pu+uintptr(u1) {
-		panic(fmt.Sprintf("lf: the U and V windows share memory (offsets %d and %d, stride %d)", uOff, vOff, uvStride))
+		panic(fmt.Sprintf("lf: the address ranges of the U and V windows cross (offsets %d and %d, stride %d)", uOff, vOff, uvStride))
 	}
 	vp8Row(y, u, v, yOff, uOff, vOff, yStride, uvStride, mbs)
 }

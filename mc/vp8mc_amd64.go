@@ -19,6 +19,24 @@ func vp8BilinearPredict(dst []byte, ds int, src []byte, o, ss, xo, yo, w, h, fir
 	vp8MCPredict(1, dst, ds, src, o, ss, xo, yo, w, h, first)
 }
 
+// vp8SixTapSquare predicts the square block of 4<<class samples a side at
+// positions that are not both 0. The caller has proved the window.
+func vp8SixTapSquare(dst []byte, ds int, src []byte, o, ss, xo, yo, class int) {
+	if !vp8MCAVX2 {
+		vp8SixTapRef(dst, ds, src, o, ss, xo, yo, 4<<class, 4<<class)
+		return
+	}
+	mode := 2
+	switch {
+	case yo == 0:
+		mode = 0
+	case xo == 0:
+		mode = 1
+	}
+	first := o - int(vp8MBBefore[yo&7])*ss - int(vp8MBBefore[xo&7])
+	vp8MCFuncs[0][mode][class](&dst[0], ds, &src[first], ss, &vp8MCPairs[0][xo], &vp8MCPairs[0][yo], 4<<class)
+}
+
 func vp8MCPredict(fam int, dst []byte, ds int, src []byte, o, ss, xo, yo, w, h, first int) {
 	class := 0
 	switch w {
