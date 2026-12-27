@@ -220,7 +220,15 @@ func scratchRow(k int) string { return fmt.Sprintf("%d(R14)", 16*k) }
 // so the four rows after an edge stay in their registers, filtered, and are the
 // four rows before the next one: an edge loads four rows, not eight. Likewise
 // |q3-q2|, which the filter leaves alone, is |p1-p0| of the next edge (X15).
-func (g *gen) innerEdges(row func(k int) string, thr int) {
+//
+// An edge none of whose lines passes the mask is skipped, filter and stores:
+// its rows are then in their registers as loaded, which is what the next edge
+// reads. With collect, R8 is the OR of the three masks: zero when no edge
+// filtered anything.
+func (g *gen) innerEdges(row func(k int) string, thr int, collect bool) {
+	if collect {
+		g.f("XORL R8, R8")
+	}
 	r := [8]int{0, 1, 2, 3, 4, 5, 6, 7} // the registers of p3 .. q3
 	for k := 0; k < 4; k++ {
 		g.f("VMOVDQU %s, X%d", row(k), r[k])
@@ -252,12 +260,19 @@ func (g *gen) innerEdges(row func(k int) string, thr int) {
 		g.f("VPOR X9, X8, X8")
 		g.f("VPXOR X10, X10, X10")
 		g.f("VPCMPEQB X10, X8, X12") // mask
+		g.f("VPMOVMSKB X12, AX")
+		if collect {
+			g.f("ORL AX, R8")
+		}
+		g.f("TESTL AX, AX")
+		g.f("JZ edge%d", e+4)
 		g.f("VPSUBUSB %d(R14), X11, X11", thr+32)
 		g.f("VPCMPEQB X10, X11, X11") // nohev
 		g.inner(r[2], r[3], r[4], r[5])
 		for k := 2; k < 6; k++ {
 			g.f("VMOVDQU X%d, %s", r[k], row(e-4+k))
 		}
+		g.label(fmt.Sprintf("edge%d", e+4)) // the next edge, or the end
 		r = [8]int{r[4], r[5], r[6], r[7], r[0], r[1], r[2], r[3]}
 	}
 }
@@ -290,8 +305,8 @@ func (g *gen) transpose16(load func(k int) string, store func(r, k int)) {
 
 // inner3 generates the three inner luma edges of a macroblock in one call; pix
 // is the first sample of the macroblock, and the kernel stays inside its
-// sixteen rows of sixteen bytes. Unlike the one-edge kernels it does not
-// return early when no line passes the mask: it applies a filter of zero.
+// sixteen rows of sixteen bytes. Where no line of the three edges passes the
+// mask nothing is written, and the vertical kernel does not transpose back.
 func (g *gen) inner3(name string, vertical bool) (asm, decl string) {
 	g.b.Reset()
 	const sig = "pix *byte, stride, bl, li, th int"
@@ -320,13 +335,16 @@ func (g *gen) inner3(name string, vertical bool) (asm, decl string) {
 	}
 	if vertical {
 		g.transpose16(blockRow, func(r, k int) { g.f("VMOVDQU Y%d, %s", r, scratchRow(k)) })
-		g.innerEdges(scratchRow, thr)
+		g.innerEdges(scratchRow, thr, true)
+		g.f("TESTL R8, R8")
+		g.f("JZ done")
 		g.transpose16(scratchRow, func(r, k int) {
 			g.f("VMOVDQU X%d, %s", r, blockRow(k))
 			g.f("VEXTRACTI128 $1, Y%d, %s", r, blockRow(k+1))
 		})
+		g.label("done")
 	} else {
-		g.innerEdges(blockRow, thr)
+		g.innerEdges(blockRow, thr, false)
 	}
 	g.f("VZEROUPPER")
 	g.f("RET")
