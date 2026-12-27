@@ -33,3 +33,9 @@ func vp8SimpleH(pix *byte, stride, bl int)
 
 //go:noescape
 func vp8SimpleV(pix *byte, stride, bl int)
+
+//go:noescape
+func vp8LfH3(pix *byte, stride, bl, li, th int)
+
+//go:noescape
+func vp8LfV3(pix *byte, stride, bl, li, th int)

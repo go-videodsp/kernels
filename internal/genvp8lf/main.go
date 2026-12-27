@@ -30,6 +30,11 @@
 // eight bytes become eight rows of sixteen lines in a stack scratch; the
 // simple filter transposes only the four taps it reads), the same code filters
 // the scratch, and the rows are transposed back.
+//
+// The three inner luma edges of a macroblock also have a kernel of their own,
+// vp8LfH3 and vp8LfV3 (see innerEdges): the rows after an edge stay in registers
+// for the next one, and the vertical edges share one transposition of the
+// sixteen by sixteen block each way, in YMM registers.
 package main
 
 import (
@@ -109,10 +114,17 @@ func (g *gen) sra(x, n int) {
 	g.f("VPSUBB %s<>(SB), X%d, X%d", sign, x, x)
 }
 
-// xor80 converts X(from)..X(to) between unsigned samples and signed ones.
+// flip80 converts the registers between unsigned samples and signed ones.
+func (g *gen) flip80(regs ...int) {
+	for _, r := range regs {
+		g.f("VPXOR v8b80<>(SB), X%d, X%d", r, r)
+	}
+}
+
+// xor80 is flip80 on X(from)..X(to).
 func (g *gen) xor80(from, to int) {
 	for i := from; i <= to; i++ {
-		g.f("VPXOR v8b80<>(SB), X%d, X%d", i, i)
+		g.flip80(i)
 	}
 }
 
@@ -165,13 +177,14 @@ func (g *gen) filterValue(a, b, c, d int) {
 	}
 }
 
-// inner is vp8_filter on X2..X5 (p1, p0, q0, q1); X11 is nohev and X12 the
-// mask. The outer taps join the filter value only on high-variance lines.
-func (g *gen) inner() {
-	g.xor80(2, 5)
-	g.f("VPSUBSB X5, X2, X13")  // ps1 - qs1
-	g.f("VPANDN X13, X11, X13") // & hev
-	g.f("VPSUBSB X3, X4, X14")  // qs0 - ps0
+// inner is vp8_filter on the registers of p1, p0, q0 and q1; X11 is nohev and
+// X12 the mask, X13 and X14 are scratch. The outer taps join the filter value
+// only on high-variance lines.
+func (g *gen) inner(p1, p0, q0, q1 int) {
+	g.flip80(p1, p0, q0, q1)
+	g.f("VPSUBSB X%d, X%d, X13", q1, p1) // ps1 - qs1
+	g.f("VPANDN X13, X11, X13")          // & hev
+	g.f("VPSUBSB X%d, X%d, X14", p0, q0) // qs0 - ps0
 	for i := 0; i < 3; i++ {
 		g.f("VPADDSB X14, X13, X13")
 	}
@@ -180,17 +193,163 @@ func (g *gen) inner() {
 	g.sra(14, 3) // Filter1
 	g.f("VPADDSB v8b03<>(SB), X13, X13")
 	g.sra(13, 3) // Filter2
-	g.f("VPSUBSB X14, X4, X4")
-	g.f("VPADDSB X13, X3, X3")
+	g.f("VPSUBSB X14, X%d, X%d", q0, q0)
+	g.f("VPADDSB X13, X%d, X%d", p0, p0)
 	g.f("VPADDB v8b01<>(SB), X14, X14")
 	g.sra(14, 1)
 	g.f("VPAND X11, X14, X14") // & ~hev
-	g.f("VPSUBSB X14, X5, X5")
-	g.f("VPADDSB X14, X2, X2")
-	g.xor80(2, 5)
-	for i := 2; i <= 5; i++ {
-		g.store(i, i-4)
+	g.f("VPSUBSB X14, X%d, X%d", q1, q1)
+	g.f("VPADDSB X14, X%d, X%d", p1, p1)
+	g.flip80(p1, p0, q0, q1)
+}
+
+// blockRow is the memory operand of row k (0 .. 15) of the block whose rows 0
+// and 1 are at DI and SI; R9, R10 and R11 are 3, 5 and 7 strides.
+func blockRow(k int) string {
+	return [2]string{"(DI)", "(SI)"}[k&1] +
+		[8]string{"", "(DX*2)", "(DX*4)", "(R9*2)", "(DX*8)", "(R10*2)", "(R9*4)", "(R11*2)"}[k>>1]
+}
+
+// scratchRow is row k of the transposed block in the stack scratch.
+func scratchRow(k int) string { return fmt.Sprintf("%d(R14)", 16*k) }
+
+// innerEdges filters the edges before rows 4, 8 and 12 of the sixteen rows
+// that row addresses; the thresholds are at thr(R14), sixteen bytes each.
+//
+// The edge before row 4e changes the rows 4e-2 .. 4e+1 and no other edge does,
+// so the four rows after an edge stay in their registers, filtered, and are the
+// four rows before the next one: an edge loads four rows, not eight. Likewise
+// |q3-q2|, which the filter leaves alone, is |p1-p0| of the next edge (X15).
+//
+// An edge none of whose lines passes the mask is skipped, filter and stores:
+// its rows are then in their registers as loaded, which is what the next edge
+// reads. With collect, R8 is the OR of the three masks: zero when no edge
+// filtered anything.
+func (g *gen) innerEdges(row func(k int) string, thr int, collect bool) {
+	if collect {
+		g.f("XORL R8, R8")
 	}
+	r := [8]int{0, 1, 2, 3, 4, 5, 6, 7} // the registers of p3 .. q3
+	for k := 0; k < 4; k++ {
+		g.f("VMOVDQU %s, X%d", row(k), r[k])
+	}
+	g.absd(15, r[2], r[3], 10)
+	for e := 4; e < 16; e += 4 {
+		for k := 0; k < 4; k++ {
+			g.f("VMOVDQU %s, X%d", row(e+k), r[4+k])
+		}
+		// X8 = max of the six neighbour differences.
+		g.absd(8, r[0], r[1], 10)
+		g.absd(9, r[1], r[2], 10)
+		g.f("VPMAXUB X9, X8, X8")
+		g.absd(9, r[5], r[4], 10)
+		g.f("VPMAXUB X9, X15, X11") // max(|p1-p0|, |q1-q0|): hev
+		g.f("VPMAXUB X11, X8, X8")
+		g.absd(9, r[6], r[5], 10)
+		g.f("VPMAXUB X9, X8, X8")
+		g.absd(15, r[7], r[6], 10)
+		g.f("VPMAXUB X15, X8, X8")
+		g.f("VPSUBUSB %d(R14), X8, X8", thr+16) // > limit
+		g.absd(9, r[3], r[4], 10)
+		g.f("VPADDUSB X9, X9, X9") // |p0-q0| * 2
+		g.absd(12, r[2], r[5], 10)
+		g.f("VPSRLW $1, X12, X12")
+		g.f("VPAND v8b7f<>(SB), X12, X12") // |p1-q1| / 2
+		g.f("VPADDUSB X12, X9, X9")
+		g.f("VPSUBUSB %d(R14), X9, X9", thr) // > blimit
+		g.f("VPOR X9, X8, X8")
+		g.f("VPXOR X10, X10, X10")
+		g.f("VPCMPEQB X10, X8, X12") // mask
+		g.f("VPMOVMSKB X12, AX")
+		if collect {
+			g.f("ORL AX, R8")
+		}
+		g.f("TESTL AX, AX")
+		g.f("JZ edge%d", e+4)
+		g.f("VPSUBUSB %d(R14), X11, X11", thr+32)
+		g.f("VPCMPEQB X10, X11, X11") // nohev
+		g.inner(r[2], r[3], r[4], r[5])
+		for k := 2; k < 6; k++ {
+			g.f("VMOVDQU X%d, %s", r[k], row(e-4+k))
+		}
+		g.label(fmt.Sprintf("edge%d", e+4)) // the next edge, or the end
+		r = [8]int{r[4], r[5], r[6], r[7], r[0], r[1], r[2], r[3]}
+	}
+}
+
+// transpose16 turns the sixteen rows of sixteen bytes that load addresses into
+// their sixteen columns, and hands store the operand pairs: the register Y(r)
+// holds column k in its low half and column k+1 in its high half.
+func (g *gen) transpose16(load func(k int) string, store func(r, k int)) {
+	for k := 0; k < 8; k++ {
+		g.f("VMOVDQU %s, X%d", load(k), k)
+		g.f("VINSERTI128 $1, %s, Y%d, Y%d", load(k+8), k, k)
+	}
+	// Each stage interleaves pairs of registers of one half of the register
+	// file into the other half, both 128-bit lanes (rows 0-7, rows 8-15) alike.
+	stage := func(unit string, from, to int, pairs [4][2]int) {
+		for i, p := range pairs {
+			g.f("VPUNPCKL%s Y%d, Y%d, Y%d", unit, from+p[1], from+p[0], to+2*i)
+			g.f("VPUNPCKH%s Y%d, Y%d, Y%d", unit, from+p[1], from+p[0], to+2*i+1)
+		}
+	}
+	stage("BW", 0, 8, [4][2]int{{0, 1}, {2, 3}, {4, 5}, {6, 7}})
+	stage("WD", 8, 0, [4][2]int{{0, 2}, {4, 6}, {1, 3}, {5, 7}})
+	stage("DQ", 0, 8, [4][2]int{{0, 2}, {1, 3}, {4, 6}, {5, 7}})
+	for i := 0; i < 8; i++ {
+		// Rows 0-7 of two columns per lane, to one column per lane.
+		g.f("VPERMQ $0xD8, Y%d, Y%d", 8+i, 8+i)
+		store(8+i, 2*i)
+	}
+}
+
+// inner3 generates the three inner luma edges of a macroblock in one call; pix
+// is the first sample of the macroblock, and the kernel stays inside its
+// sixteen rows of sixteen bytes. Where no line of the three edges passes the
+// mask nothing is written, and the vertical kernel does not transpose back.
+func (g *gen) inner3(name string, vertical bool) (asm, decl string) {
+	g.b.Reset()
+	const sig = "pix *byte, stride, bl, li, th int"
+	// The scratch (sixteen rows, aligned to 32 bytes) and the thresholds.
+	frame, thr := 48, 0
+	if vertical {
+		frame, thr = 256+48+32, 256
+	}
+	fmt.Fprintf(&g.b, "// func %s(%s)\n", name, sig)
+	fmt.Fprintf(&g.b, "TEXT ·%s(SB), NOSPLIT, $%d-40\n", name, frame)
+	g.f("MOVQ pix+0(FP), DI")
+	g.f("MOVQ stride+8(FP), DX")
+	g.f("LEAQ (DI)(DX*1), SI")
+	g.f("LEAQ (DX)(DX*2), R9")
+	g.f("LEAQ (DX)(DX*4), R10")
+	g.f("LEAQ (R9)(DX*4), R11")
+	if vertical {
+		g.f("LEAQ 31(SP), R14")
+		g.f("ANDQ $~31, R14")
+	} else {
+		g.f("MOVQ SP, R14")
+	}
+	for i, arg := range []string{"bl+16(FP)", "li+24(FP)", "th+32(FP)"} {
+		g.bcast(arg, i)
+		g.f("VMOVDQU X%d, %d(R14)", i, thr+16*i)
+	}
+	if vertical {
+		g.transpose16(blockRow, func(r, k int) { g.f("VMOVDQU Y%d, %s", r, scratchRow(k)) })
+		g.innerEdges(scratchRow, thr, true)
+		g.f("TESTL R8, R8")
+		g.f("JZ done")
+		g.transpose16(scratchRow, func(r, k int) {
+			g.f("VMOVDQU X%d, %s", r, blockRow(k))
+			g.f("VEXTRACTI128 $1, Y%d, %s", r, blockRow(k+1))
+		})
+		g.label("done")
+	} else {
+		g.innerEdges(blockRow, thr, false)
+	}
+	g.f("VZEROUPPER")
+	g.f("RET")
+	g.b.WriteString("\n")
+	return g.b.String(), fmt.Sprintf("//go:noescape\nfunc %s(%s)\n\n", name, sig)
 }
 
 // mb is vp8_mbfilter on X1..X6 (p2 .. q2); X11 is nohev and X12 the mask.
@@ -490,7 +649,10 @@ func (g *gen) kernel(name string, k kind, vertical, uv bool) (asm, decl string) 
 		}
 		g.masks()
 		if k == kInner {
-			g.inner()
+			g.inner(2, 3, 4, 5)
+			for i := 2; i <= 5; i++ {
+				g.store(i, i-4)
+			}
 		} else {
 			g.mb()
 		}
@@ -555,6 +717,15 @@ func generate() (string, string) {
 			s.WriteString(asm)
 			t.WriteString(decl)
 		}
+	}
+	for _, vertical := range []bool{false, true} {
+		name := "vp8LfH3"
+		if vertical {
+			name = "vp8LfV3"
+		}
+		asm, decl := g.inner3(name, vertical)
+		s.WriteString(asm)
+		t.WriteString(decl)
 	}
 	return s.String(), strings.TrimRight(t.String(), "\n") + "\n"
 }
