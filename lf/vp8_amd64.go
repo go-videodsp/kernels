@@ -36,8 +36,9 @@ func vp8Edge(pix []byte, off, stride int, vertical bool, kind vp8Kind, t vp8Thr)
 	}
 }
 
-// vp8Row runs the kernels edge by edge; VP8FilterRow has proved the windows of
-// the whole row.
+// vp8Row runs the kernels in the order of the edges, the three inner luma edges
+// of a direction in one call; VP8FilterRow has proved the windows of the whole
+// row, and with them the sixteen by sixteen block those two kernels stay in.
 func vp8Row(y, u, v []byte, yo, uo, vo, ys, cs int, mbs []VP8MBFilter) {
 	for i := range mbs {
 		m := &mbs[i]
@@ -56,9 +57,7 @@ func vp8Row(y, u, v []byte, yo, uo, vo, ys, cs int, mbs []VP8MBFilter) {
 			vp8MbUVV(&u[uk], &v[vk], cs, mb, l, h)
 		}
 		if m.Edges&VP8Inner != 0 {
-			vp8LfV(&y[yk+4], ys, in, l, h)
-			vp8LfV(&y[yk+8], ys, in, l, h)
-			vp8LfV(&y[yk+12], ys, in, l, h)
+			vp8LfV3(&y[yk], ys, in, l, h)
 			vp8LfUVV(&u[uk+4], &v[vk+4], cs, in, l, h)
 		}
 		if m.Edges&VP8Top != 0 {
@@ -66,9 +65,7 @@ func vp8Row(y, u, v []byte, yo, uo, vo, ys, cs int, mbs []VP8MBFilter) {
 			vp8MbUVH(&u[uk], &v[vk], cs, mb, l, h)
 		}
 		if m.Edges&VP8Inner != 0 {
-			vp8LfH(&y[yk+4*ys], ys, in, l, h)
-			vp8LfH(&y[yk+8*ys], ys, in, l, h)
-			vp8LfH(&y[yk+12*ys], ys, in, l, h)
+			vp8LfH3(&y[yk], ys, in, l, h)
 			vp8LfUVH(&u[uk+4*cs], &v[vk+4*cs], cs, in, l, h)
 		}
 	}
