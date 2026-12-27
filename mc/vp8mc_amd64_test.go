@@ -29,6 +29,14 @@ func TestVP8MCWithoutAVX2(t *testing.T) {
 	}
 }
 
+// The macroblock call without AVX2 runs the reference: same bytes.
+func TestVP8SixTapMBWithoutAVX2(t *testing.T) {
+	saved := vp8MCAVX2
+	defer func() { vp8MCAVX2 = saved }()
+	vp8MCAVX2 = false
+	checkMB(t)
+}
+
 // Every kernel of the table is the one its name says: the dispatch picks the
 // class of the width and the mode of the positions, so the nine kernels of a
 // family are reached by nine different calls, with a height that is not a
